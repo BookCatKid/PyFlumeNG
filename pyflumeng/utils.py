@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from requests import Response
 
 from .constants import API_BASE_URL, PORTAL_API_URL
+from .errors import FlumeResponseError as FlumeResponseError
 
 
 def api_base_url(flume_auth: Any) -> str:
@@ -114,15 +115,6 @@ def format_start_week(time: datetime) -> str:
             datetime.min.time(),
         ),
     )
-
-
-class FlumeResponseError(Exception):
-    """
-    Exception raised for errors in the Flume response.
-
-    Attributes:
-        message -- explanation of the error
-    """
 
 
 def flume_response_error(message: str, response: Response) -> None:

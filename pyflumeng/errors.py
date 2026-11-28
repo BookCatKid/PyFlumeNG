@@ -11,8 +11,12 @@ class FlumeError(Exception):
     """Base exception for PyFlumeNG."""
 
 
-class FlumeAuthError(FlumeError):
-    """Raised when authentication or token exchange fails."""
+class FlumeResponseError(FlumeError):
+    """Raised for errors in the Flume response (legacy API)."""
+
+
+class FlumeAuthError(FlumeResponseError):
+    """Raised when the server rejects authentication credentials."""
 
 
 class FlumeCapabilityError(FlumeError):
