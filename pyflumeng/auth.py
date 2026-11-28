@@ -2,13 +2,13 @@
 
 import json
 from datetime import datetime, timedelta, timezone
-from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, cast
+from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 import jwt  # install pyjwt
 from jwt.types import Options
-from requests import Session
+from requests import Response, Session
 
 from .constants import (  # noqa: WPS300
     DEFAULT_TIMEOUT,
@@ -19,16 +19,39 @@ from .constants import (  # noqa: WPS300
     PORTAL_REDIRECT_URI,
     URL_OAUTH_TOKEN,
 )
+from .errors import FlumeAuthError, FlumeResponseError
 from .rate_limit import RateLimitState  # noqa: WPS300
 from .types import FlumeToken, JSONDict, ResourceId  # noqa: WPS300
-from .utils import (  # noqa: WPS300
-    FlumeResponseError,
-    configure_logger,
-    flume_response_error,
-)
+from .utils import configure_logger  # noqa: WPS300
 
 # Configure logging
 LOGGER = configure_logger(__name__)
+
+
+_OAUTH_CREDENTIAL_ERRORS = frozenset(
+    {"invalid_client", "invalid_grant", "access_denied"}
+)
+
+
+def _check_auth_response(
+    response: Response, message: str, expected_statuses: Tuple[int, ...] = (200,)
+) -> None:
+    """Classify auth responses without including credential-bearing bodies."""
+    status = response.status_code
+    if status in expected_statuses:
+        return
+    if status in (401, 403):
+        raise FlumeAuthError(message)
+    if status == 400:
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, str) and error in _OAUTH_CREDENTIAL_ERRORS:
+                raise FlumeAuthError(message)
+    raise FlumeResponseError("{0} (HTTP {1})".format(message, status))
 
 
 def _validated_token(token: Mapping[str, Any]) -> FlumeToken:
@@ -188,14 +211,8 @@ class FlumeAuth:  # noqa: WPS214
             timeout=self._timeout,
         )
 
-        LOGGER.debug("Token Payload: %s", payload)  # noqa: WPS323
-        LOGGER.debug("Token Response: %s", response.text)  # noqa: WPS323
-
-        # Check for response errors.
-        flume_response_error(
-            "Can't get token for user {0}".format(self._creds.get("username")),
-            response,
-        )
+        LOGGER.debug("Personal token request returned HTTP %s", response.status_code)
+        _check_auth_response(response, "Can't get personal token")
 
         token_data = json.loads(response.text)["data"][0]
         if not isinstance(token_data, Mapping):
@@ -274,7 +291,7 @@ class FlumePortalAuth:  # noqa: WPS214
             },
             timeout=self._timeout,
         )
-        flume_response_error("Can't open portal login", response)
+        _check_auth_response(response, "Can't open portal login")
         response = self._http_session.post(
             PORTAL_OAUTH_AUTHORIZE_URL,
             data={
@@ -289,24 +306,22 @@ class FlumePortalAuth:  # noqa: WPS214
             timeout=self._timeout,
         )
 
-        if response.status_code not in (301, 302, 303, 307, 308):
-            raise FlumeResponseError(
-                "Can't authorize user {0}. Response code returned:{1}.".format(
-                    self._username,
-                    response.status_code,
-                ),
-            )
+        _check_auth_response(
+            response, "Can't authorize portal user", (301, 302, 303, 307, 308)
+        )
 
         location = response.headers.get("Location")
         params = parse_qs(urlparse(location or "").query)
         code = params.get("code", [None])[0]
         returned_state = params.get("state", [None])[0]
         error = params.get("error", [None])[0]
+        if returned_state != state:
+            raise FlumeResponseError("Portal authorization returned an invalid state.")
+        if error in _OAUTH_CREDENTIAL_ERRORS:
+            raise FlumeAuthError("Portal authorization rejected credentials.")
         if error:
-            raise FlumeResponseError(
-                "Portal authorization failed: {0}".format(error),
-            )
-        if code is None or returned_state != state:
+            raise FlumeResponseError("Portal authorization failed.")
+        if code is None:
             raise FlumeResponseError(
                 "Portal authorization did not return a valid code.",
             )
@@ -338,7 +353,7 @@ class FlumePortalAuth:  # noqa: WPS214
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             timeout=self._timeout,
         )
-        flume_response_error("Can't refresh portal token", response)
+        _check_auth_response(response, "Can't refresh portal token")
         self._load_token(response.json()["data"][0])
 
     def refresh(self) -> None:
@@ -361,7 +376,7 @@ class FlumePortalAuth:  # noqa: WPS214
                 headers={"Content-Type": "application/json"},
                 timeout=self._timeout,
             )
-            flume_response_error("Can't log out of portal", response)
+            _check_auth_response(response, "Can't log out of portal")
             try:
                 result = response.json()
             except ValueError:
@@ -394,7 +409,7 @@ class FlumePortalAuth:  # noqa: WPS214
             headers={"Content-Type": "application/json"},
             timeout=self._timeout,
         )
-        flume_response_error("Can't get portal token", response)
+        _check_auth_response(response, "Can't get portal token")
         token_data = response.json()["data"][0]
         if not isinstance(token_data, Mapping):
             raise FlumeResponseError("Flume portal token response was not an object.")
