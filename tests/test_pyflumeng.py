@@ -1,6 +1,8 @@
 """Tests for the standalone PyFlumeNG package."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Barrier
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -109,6 +111,62 @@ def test_portal_auth_uses_browser_oauth_flow(requests_mock):
             "application/x-www-form-urlencoded",
         )
     )
+
+
+def test_personal_auth_refreshes_only_near_expiry(requests_mock):
+    """A four-hour personal token does not refresh until two minutes remain."""
+    personal = auth()
+    assert personal._decoded_token is not None
+    personal._decoded_token["exp"] = int(
+        (datetime.now(timezone.utc) + timedelta(hours=4)).timestamp()
+    )
+    requests_mock.post(
+        PERSONAL_TOKEN_URL,
+        json={"data": [token()], "success": True},
+    )
+
+    personal.ensure_valid()
+    assert requests_mock.call_count == 0
+
+    personal._decoded_token["exp"] = int(
+        (datetime.now(timezone.utc) + timedelta(minutes=1)).timestamp()
+    )
+    personal.ensure_valid()
+    personal.ensure_valid()
+    assert requests_mock.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "auth_factory,refresh_url",
+    [
+        (auth, PERSONAL_TOKEN_URL),
+        (
+            lambda: PortalAuth("user@example.com", "password", flume_token=token()),
+            PORTAL_TOKEN_URL,
+        ),
+    ],
+)
+def test_concurrent_validation_refreshes_once(requests_mock, auth_factory, refresh_url):
+    """Concurrent expiry checks reuse the token obtained by the first refresh."""
+    auth_obj = auth_factory()
+    assert auth_obj._decoded_token is not None
+    auth_obj._decoded_token["exp"] = int(
+        (datetime.now(timezone.utc) + timedelta(seconds=30)).timestamp()
+    )
+    requests_mock.post(
+        refresh_url,
+        json={"data": [token()], "success": True},
+    )
+    barrier = Barrier(8)
+
+    def check():
+        barrier.wait()
+        auth_obj.ensure_valid()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        list(executor.map(lambda _: check(), range(8)))
+
+    assert requests_mock.call_count == 1
 
 
 def test_portal_auth_refreshes_five_minutes_before_expiry(requests_mock):

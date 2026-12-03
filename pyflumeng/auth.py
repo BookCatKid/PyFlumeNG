@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from threading import RLock
 from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
@@ -107,6 +108,7 @@ class FlumeAuth:  # noqa: WPS214
             self._http_session = http_session
 
         self._timeout: float = timeout
+        self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
         self.user_id: Optional[ResourceId] = None
@@ -129,25 +131,27 @@ class FlumeAuth:  # noqa: WPS214
 
     def refresh_token(self) -> None:
         """Refresh authorization token for session."""
-        if self._token is None or "refresh_token" not in self._token:
-            self.retrieve_token()
-            return
-        payload = {
-            "grant_type": "refresh_token",
-            "refresh_token": self._token["refresh_token"],
-            "client_id": self._creds["client_id"],
-            "client_secret": self._creds["client_secret"],
-        }
+        with self._refresh_lock:
+            if self._token is None or "refresh_token" not in self._token:
+                self.retrieve_token()
+                return
+            payload = {
+                "grant_type": "refresh_token",
+                "refresh_token": self._token["refresh_token"],
+                "client_id": self._creds["client_id"],
+                "client_secret": self._creds["client_secret"],
+            }
 
-        self._load_token(self._request_token(payload))
+            self._load_token(self._request_token(payload))
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
         self.refresh_token()
 
     def ensure_valid(self) -> None:
-        """Refresh when the token expires within twelve hours."""
-        self._verify_token()
+        """Refresh when the personal token approaches expiry."""
+        with self._refresh_lock:
+            self._verify_token()
 
     def retrieve_token(self) -> None:
         """Return authorization token for session."""
@@ -220,7 +224,7 @@ class FlumeAuth:  # noqa: WPS214
         return _validated_token(token_data)
 
     def _verify_token(self) -> None:
-        """Check to see if token is expiring in 12 hours."""
+        """Refresh when the token expires within two minutes."""
         if self._decoded_token is None:
             self.retrieve_token()
         if self._decoded_token is None:
@@ -228,7 +232,7 @@ class FlumeAuth:  # noqa: WPS214
         token_expiration = datetime.fromtimestamp(
             self._decoded_token["exp"], tz=timezone.utc
         )
-        time_difference = datetime.now(timezone.utc) + timedelta(hours=12)  # noqa: WPS432
+        time_difference = datetime.now(timezone.utc) + timedelta(minutes=2)
         LOGGER.debug("Token expiration time: %s", token_expiration)  # noqa: WPS323
         LOGGER.debug("Token comparison time: %s", time_difference)  # noqa: WPS323
 
@@ -260,6 +264,7 @@ class FlumePortalAuth:  # noqa: WPS214
         self._username: str = username
         self._password: str = password
         self._timeout: float = timeout
+        self._refresh_lock = RLock()
         self._http_session: Session = http_session or Session()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
@@ -339,22 +344,23 @@ class FlumePortalAuth:  # noqa: WPS214
 
     def refresh_token(self) -> None:
         """Refresh the portal token using its form-encoded refresh flow."""
-        if self._token is None or "refresh_token" not in self._token:
-            self.retrieve_token()
-            return
-        response = self._http_session.post(
-            PORTAL_OAUTH_TOKEN_URL,
-            data=(
-                "grant_type=refresh_token&client_id={0}&refresh_token={1}".format(
-                    PORTAL_CLIENT_ID,
-                    self._token["refresh_token"],
-                )
-            ),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            timeout=self._timeout,
-        )
-        _check_auth_response(response, "Can't refresh portal token")
-        self._load_token(response.json()["data"][0])
+        with self._refresh_lock:
+            if self._token is None or "refresh_token" not in self._token:
+                self.retrieve_token()
+                return
+            response = self._http_session.post(
+                PORTAL_OAUTH_TOKEN_URL,
+                data=(
+                    "grant_type=refresh_token&client_id={0}&refresh_token={1}".format(
+                        PORTAL_CLIENT_ID,
+                        self._token["refresh_token"],
+                    )
+                ),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=self._timeout,
+            )
+            _check_auth_response(response, "Can't refresh portal token")
+            self._load_token(response.json()["data"][0])
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -362,7 +368,8 @@ class FlumePortalAuth:  # noqa: WPS214
 
     def ensure_valid(self) -> None:
         """Refresh when the portal token approaches expiry."""
-        self._verify_token()
+        with self._refresh_lock:
+            self._verify_token()
 
     def logout(self) -> JSONDict:
         """Revoke the portal refresh token and clear local authentication state."""
