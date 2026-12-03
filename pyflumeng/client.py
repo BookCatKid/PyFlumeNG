@@ -402,15 +402,16 @@ class FlumeClient:
             "request_id": "usage_history",
             "since_datetime": since_datetime,
             "until_datetime": until_datetime,
-            "bucket": bucket,
+            "bucket": bucket.upper(),
             "group_multiplier": group_multiplier,
-            "units": units,
-            "sort_direction": sort_direction,
+            "units": units.upper(),
+            "sort_direction": sort_direction.upper(),
         }
         if operation is not None:
-            query["operation"] = operation
+            query["operation"] = operation.upper()
         if types is not None:
-            query["types"] = list(types)
+            filters = (types,) if isinstance(types, str) else types
+            query["types"] = [item.upper() for item in filters]
         return [
             UsageSample(sample)
             for result in self.query(device_id, {"queries": [query]})
