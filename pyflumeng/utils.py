@@ -136,10 +136,13 @@ def flume_response_error(message: str, response: Response) -> None:
     if not isinstance(body, dict):
         body = {}
     detailed = body.get("detailed")
-    if response.status_code == 400 and isinstance(detailed, list) and detailed:
-        error_message = detailed[0]
+    if isinstance(detailed, list):
+        detailed = next((item for item in detailed if item), None)
+    if response.status_code == 400:
+        error_message = detailed or body.get("message")
     else:
-        error_message = body.get("message") or response.reason or "Unknown error"
+        error_message = body.get("message") or detailed
+    error_message = error_message or response.reason or "Unknown error"
 
     raise FlumeResponseError(
         "Message:{0}.\nResponse code returned:{1}.\nError message returned:{2}.".format(

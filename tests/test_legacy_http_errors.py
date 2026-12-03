@@ -11,21 +11,42 @@ from .constants import CONST_FLUME_TOKEN
 
 
 @pytest.mark.parametrize(
-    "status,body,expected",
+    "status,body,reason,expected",
     [
-        (503, b"<html>Bad Gateway</html>", "503"),
-        (500, b"{}", "500"),
-        (400, b'{"message":"Invalid parameter"}', "Invalid parameter"),
-        (400, b'{"detailed":["Invalid query"]}', "Invalid query"),
-        (429, b"[]", "429"),
+        (
+            503,
+            b"<html>Bad Gateway</html>",
+            "Service Unavailable",
+            "Service Unavailable",
+        ),
+        (500, b"{}", "Internal Server Error", "Internal Server Error"),
+        (400, b'{"message":"Invalid parameter"}', "Bad Request", "Invalid parameter"),
+        (400, b'{"detailed":["Invalid query"]}', "Bad Request", "Invalid query"),
+        (429, b"[]", "Too Many Requests", "Too Many Requests"),
+        (
+            400,
+            b'{"detailed":[null,"Invalid field"],"message":"Invalid request"}',
+            "Bad Request",
+            "Invalid field",
+        ),
+        (403, b'{"detailed":"Permission denied"}', "Forbidden", "Permission denied"),
+        (
+            503,
+            b'{"detailed":"Backend offline"}',
+            "Service Unavailable",
+            "Backend offline",
+        ),
     ],
 )
-def test_legacy_response_errors(status, body, expected):
+def test_legacy_response_errors(status, body, reason, expected):
     response = Response()
     response.status_code = status
+    response.reason = reason
     response._content = body
-    with pytest.raises(FlumeResponseError, match=expected):
+    with pytest.raises(FlumeResponseError) as exc:
         flume_response_error("Request failed", response)
+    assert f"Response code returned:{status}." in str(exc.value)
+    assert f"Error message returned:{expected}." in str(exc.value)
 
 
 def test_legacy_http_success():
@@ -40,6 +61,8 @@ def test_device_lookup_preserves_error_type_for_non_json_502(requests_mock):
         f"{API_BASE_URL}/users/user_id/devices",
         status_code=502,
         text="<html>Bad Gateway</html>",
+        reason="Bad Gateway",
     )
-    with pytest.raises(FlumeResponseError, match="502"):
+    with pytest.raises(FlumeResponseError) as exc:
         FlumeDeviceList(auth)
+    assert "Error message returned:Bad Gateway." in str(exc.value)
