@@ -28,27 +28,8 @@ def api_url(flume_auth: Any, path: str) -> str:
 
 
 def configure_logger(name: str) -> logging.Logger:
-    """Configure and return a custom logger for the given name.
-
-    Args:
-        name (string): Name of logger
-
-    Returns:
-        object: Logger Handler
-    """
-    logger = logging.getLogger(name)
-    logger.setLevel(logging.INFO)
-
-    logger_handler = logging.StreamHandler()
-    formatter = logging.Formatter(
-        "{asctime} - {name} - {levelname} - {message}",
-        style="{",
-    )
-    logger_handler.setFormatter(formatter)
-
-    logger.addHandler(logger_handler)
-
-    return logger
+    """Use the application's logging configuration."""
+    return logging.getLogger(name)
 
 
 def format_time(time: datetime) -> str:
