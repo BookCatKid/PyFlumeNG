@@ -56,6 +56,7 @@ class FlumeDeviceList:
         )
         query_string = {"user": "true", "location": "true"}
 
+        self._flume_auth.ensure_valid()
         response = self._http_session.request(
             "GET",
             url,

@@ -71,6 +71,7 @@ class FlumeLeakList:
             "read": self._read,
         }
 
+        self._flume_auth.ensure_valid()
         response = self._http_session.request(
             "GET",
             url,
