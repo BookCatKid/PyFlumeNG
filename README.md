@@ -80,7 +80,8 @@ forward-compatible with Flume additions. Unknown response fields remain
 available as attributes or mapping keys and are preserved by `to_dict()`.
 
 Higher-level typed helpers are available for common dashboard data as well:
-`get_usage_breakdown()` combines classified spans with a whole-window SUM query,
+`get_usage_history()` retrieves bucketed historical samples, including optional
+appliance usage, and `get_usage_breakdown()` combines classified spans with a whole-window SUM query,
 rolls raw irrigation into Outdoor, derives Indoor as the unclassified residual,
 and returns category usage/percentages. `Budget` exposes `used`, `target`,
 `remaining`, `percentage_used`, and `is_over_budget` progress properties.

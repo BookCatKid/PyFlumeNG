@@ -25,6 +25,9 @@ class QuerySpec(_RequiredQuerySpec, total=False):
     until_datetime: str
     operation: str
     units: str
+    group_multiplier: int
+    sort_direction: str
+    types: List[str]
 
 
 class QueryPayload(TypedDict):

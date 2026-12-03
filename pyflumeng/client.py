@@ -50,6 +50,7 @@ from .models import (
     UsageAlertRule,
     UsageBreakdown,
     UsageBreakdownCategory,
+    UsageSample,
     User,
 )
 from .semantics import (
@@ -382,6 +383,39 @@ class FlumeClient:
                 json=payload,
             ),
         )
+
+    def get_usage_history(
+        self,
+        device_id: ResourceId,
+        since_datetime: str,
+        until_datetime: str,
+        bucket: str,
+        *,
+        group_multiplier: int = 1,
+        operation: Optional[str] = None,
+        units: str = "GALLONS",
+        sort_direction: str = "ASC",
+        types: Optional[Sequence[str]] = None,
+    ) -> List[UsageSample]:
+        """Query bucketed water usage and optional appliance breakdowns."""
+        query: JSONDict = {
+            "request_id": "usage_history",
+            "since_datetime": since_datetime,
+            "until_datetime": until_datetime,
+            "bucket": bucket,
+            "group_multiplier": group_multiplier,
+            "units": units,
+            "sort_direction": sort_direction,
+        }
+        if operation is not None:
+            query["operation"] = operation
+        if types is not None:
+            query["types"] = list(types)
+        return [
+            UsageSample(sample)
+            for result in self.query(device_id, {"queries": [query]})
+            for sample in result.get("usage_history", [])
+        ]
 
     def portal_query(
         self, device_id: ResourceId, payload: JSONDict
