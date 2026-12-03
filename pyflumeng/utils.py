@@ -1,9 +1,8 @@
 """All functions to support Flume App."""
 
-import json
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Union
+from typing import Any
 from urllib.parse import urlsplit
 
 from requests import Response
@@ -127,20 +126,21 @@ def flume_response_error(message: str, response: Response) -> None:
     Raises:
         FlumeResponseError: Exception raised when the status code is not 200.
     """
-    # If the response code is 200 (OK), no error has occurred, so return immediately
-    if response.status_code == 200:  # noqa: WPS432
+    if response.status_code == 200:
         return
 
-    # If the response code is 400 (Bad Request), retrieve the detailed error message
-    if response.status_code == 400:  # noqa: WPS432
-        error_message: Union[str, int, float, bool, None] = json.loads(response.text)[
-            "detailed"
-        ][0]
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    detailed = body.get("detailed")
+    if response.status_code == 400 and isinstance(detailed, list) and detailed:
+        error_message = detailed[0]
     else:
-        # For other error codes, retrieve the general error message
-        error_message = json.loads(response.text)["message"]
+        error_message = body.get("message") or response.reason or "Unknown error"
 
-    # Raise a custom exception with a formatted message containing the error details
     raise FlumeResponseError(
         "Message:{0}.\nResponse code returned:{1}.\nError message returned:{2}.".format(
             message,
