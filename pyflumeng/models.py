@@ -64,8 +64,7 @@ class FlumeModel:
         if model is not None and value is not None:
             if isinstance(value, list):
                 value = [
-                    model(item) if isinstance(item, Mapping) else item
-                    for item in value
+                    model(item) if isinstance(item, Mapping) else item for item in value
                 ]
             elif isinstance(value, Mapping):
                 value = model(value)
