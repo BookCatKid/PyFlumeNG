@@ -60,7 +60,7 @@ class FlumeModel:
             setattr(self, key, item)
 
     def __setattr__(self, key: str, value: Any) -> None:
-        model = self.nested.get(key)
+        model = type(self).nested.get(key)
         if model is not None and value is not None:
             if isinstance(value, list):
                 value = [

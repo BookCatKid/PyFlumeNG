@@ -33,3 +33,12 @@ def test_nested_list_and_item_assignment():
     device["location"] = {"name": "Home"}
     assert isinstance(device.location, Location)
     assert device.to_dict()["location"] == {"name": "Home"}
+
+
+def test_unknown_field_named_nested_does_not_shadow_class_registry():
+    user = User({"nested": "future API field", "plan": {"id": 2}})
+    assert isinstance(user.plan, UserPlan)
+    assert user.to_dict()["nested"] == "future API field"
+
+    user.update({"plan": {"id": 3}})
+    assert isinstance(user.plan, UserPlan)
