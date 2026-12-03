@@ -119,8 +119,6 @@ class FlumeNotificationList:
             timeout=self._timeout,
         )
 
-        LOGGER.debug(f"_get_notification_request Response: {response.text}")
-
         # Check for response errors.
         flume_response_error("Impossible to retrieve notifications", response)
 

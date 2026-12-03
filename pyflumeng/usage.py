@@ -179,8 +179,6 @@ class FlumeUsageAlertList:
             timeout=self._timeout,
         )
 
-        LOGGER.debug(f"update_usage_alert_rule Response: {response.text}")
-
         # Check for response errors.
         flume_response_error("Impossible to update usage alert rule", response)
 
@@ -249,8 +247,6 @@ class FlumeUsageAlertList:
             params=cast(Any, query_string),
             timeout=self._timeout,
         )
-
-        LOGGER.debug(f"_get_usage_request Response: {response.text}")
 
         # Check for response errors.
         flume_response_error("Impossible to retrieve usage alert", response)

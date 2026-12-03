@@ -120,8 +120,6 @@ class FlumeData:
         )
 
         LOGGER.debug("Update URL: %s", url)  # noqa: WPS323
-        LOGGER.debug("Update query_payload: %s", self.query_payload)  # noqa: WPS323
-        LOGGER.debug("Update Response: %s", response.text)  # noqa: WPS323
 
         # Check for response errors.
         flume_response_error(
