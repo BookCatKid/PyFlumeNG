@@ -1,7 +1,6 @@
 """All functions to support Flume App."""
 
 import json
-import logging
 from datetime import datetime, timedelta
 from typing import Any, Union
 from urllib.parse import urlsplit
@@ -25,30 +24,6 @@ def api_url(flume_auth: Any, path: str) -> str:
     if parsed.query:
         normalized += "?" + parsed.query
     return api_base_url(flume_auth).rstrip("/") + "/" + normalized.lstrip("/")
-
-
-def configure_logger(name: str) -> logging.Logger:
-    """Configure and return a custom logger for the given name.
-
-    Args:
-        name (string): Name of logger
-
-    Returns:
-        object: Logger Handler
-    """
-    logger = logging.getLogger(name)
-    logger.setLevel(logging.INFO)
-
-    logger_handler = logging.StreamHandler()
-    formatter = logging.Formatter(
-        "{asctime} - {name} - {levelname} - {message}",
-        style="{",
-    )
-    logger_handler.setFormatter(formatter)
-
-    logger.addHandler(logger_handler)
-
-    return logger
 
 
 def format_time(time: datetime) -> str:
