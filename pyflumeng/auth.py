@@ -369,7 +369,9 @@ class FlumePortalAuth:  # noqa: WPS214
                 timeout=self._timeout,
             )
             _check_auth_response(response, "Can't refresh portal token")
-            self._load_token(response.json()["data"][0])
+            token = response.json()["data"][0]
+            token.setdefault("refresh_token", self._token["refresh_token"])
+            self._load_token(token)
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -381,7 +383,7 @@ class FlumePortalAuth:  # noqa: WPS214
             self._verify_token()
 
     def logout(self) -> JSONDict:
-        """Revoke the portal refresh token and clear local authentication state."""
+        """Revoke any portal refresh token and clear local authentication state."""
         with self._refresh_lock:
             refresh_token = self._token.get("refresh_token") if self._token else None
             if refresh_token:

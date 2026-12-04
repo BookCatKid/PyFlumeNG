@@ -312,6 +312,18 @@ def test_portal_logout_renews_expired_access_before_revocation(requests_mock):
     ]
 
 
+def test_portal_refresh_without_new_refresh_token_keeps_previous(requests_mock):
+    """OAuth refresh responses may omit the unchanged refresh token."""
+    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    response = {"data": [{"access_token": CONST_FLUME_TOKEN["access_token"]}]}
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json=response)
+
+    auth.refresh_token()
+
+    assert auth.token is not None
+    assert auth.token["refresh_token"] == CONST_FLUME_TOKEN["refresh_token"]
+
+
 def test_failed_logout_keeps_token_for_retry(requests_mock):
     """Failed revocation must leave credentials available to retry."""
     auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
