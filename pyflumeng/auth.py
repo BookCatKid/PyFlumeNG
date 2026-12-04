@@ -4,7 +4,17 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 from threading import RLock
-from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    FrozenSet,
+    Mapping,
+    Optional,
+    Tuple,
+    cast,
+)
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -82,6 +92,7 @@ class FlumeAuth:  # noqa: WPS214
         flume_token: Optional[Mapping[str, Any]] = None,
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
+        on_token_change: Optional[Callable[[FlumeToken], None]] = None,
     ) -> None:
         """
 
@@ -95,6 +106,7 @@ class FlumeAuth:  # noqa: WPS214
             flume_token: Pass flume token to variable.
             http_session: Requests Session()
             timeout: Requests timeout for throttling.
+            on_token_change: Called with newly obtained Personal API tokens.
 
         """
 
@@ -111,6 +123,7 @@ class FlumeAuth:  # noqa: WPS214
             self._http_session = http_session
 
         self._timeout: float = timeout
+        self._on_token_change = on_token_change
         self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
@@ -145,7 +158,7 @@ class FlumeAuth:  # noqa: WPS214
                 "client_secret": self._creds["client_secret"],
             }
 
-            self._load_token(self._request_token(payload))
+            self._receive_token(payload)
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -161,7 +174,19 @@ class FlumeAuth:  # noqa: WPS214
 
         with self._refresh_lock:
             payload = dict({"grant_type": "password"}, **self._creds)
-            self._load_token(self._request_token(payload))
+            self._receive_token(payload)
+
+    def _receive_token(self, payload: Mapping[str, str]) -> None:
+        """Load and report a changed token obtained from the OAuth endpoint."""
+        previous = self._token
+        self._load_token(self._request_token(payload))
+        token = self._token
+        if (
+            token is not None
+            and token != previous
+            and self._on_token_change is not None
+        ):
+            self._on_token_change(token.copy())
 
     def _load_token(self, token: Optional[Mapping[str, Any]]) -> None:
         """

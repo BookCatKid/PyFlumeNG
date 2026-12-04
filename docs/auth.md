@@ -66,8 +66,12 @@ not need a second Personal API token just to read notifications, devices, or
 other ordinary resources.
 
 The auth object refreshes expiring tokens automatically when used through
-`FlumeClient`. Its `RateLimitState` starts with the Personal API baseline of 120
-requests and is updated from Flume's rate-limit response headers when present.
+`FlumeClient`. Pass `on_token_change=save_token` to `PersonalAuth` to receive
+new OAuth token pairs after login or refresh. The callback is synchronous and
+runs before the auth call returns, so applications can persist rotated tokens.
+Restoring an existing token through `flume_token` does not invoke the callback.
+Its `RateLimitState` starts with the Personal API baseline of 120 requests and
+is updated from Flume's rate-limit response headers when present.
 
 ## Customer portal
 

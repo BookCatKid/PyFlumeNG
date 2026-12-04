@@ -353,3 +353,70 @@ def test_invalid_grant_in_message_overrides_unrelated_error(requests_mock):
     )
     with pytest.raises(FlumeAuthError):
         auth.refresh_token()
+
+
+def test_personal_token_change_callback_on_login_and_refresh(requests_mock):
+    """Notify about newly obtained tokens, including initial password login."""
+    retrieved = dict(CONST_FLUME_TOKEN, refresh_token="retrieved")
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    changes = []
+
+    def reply(request, context):
+        if request.json()["grant_type"] == "password":
+            return {"data": [retrieved]}
+        return {"data": [rotated]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
+    auth = FlumeAuth(
+        "user", "password", "client", "secret", on_token_change=changes.append
+    )
+    assert changes == [retrieved]
+
+    auth.refresh_token()
+    assert changes == [retrieved, rotated]
+    auth.refresh_token()
+    assert changes == [retrieved, rotated]
+
+
+def test_personal_token_change_callback_ignores_restored_token(requests_mock):
+    """Loading an existing token does not trigger a persistence callback."""
+    changes = []
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    assert changes == []
+
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [rotated]})
+    auth.refresh_token()
+    assert changes == [rotated]
+
+
+def test_personal_token_change_callback_on_concurrent_validation(requests_mock):
+    """Concurrent token checks notify exactly once for a single refresh."""
+    changes = []
+    token = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [token]})
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    assert auth._decoded_token is not None
+    auth._decoded_token["exp"] = 0
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(auth.ensure_valid) for _ in range(2)]
+        for future in futures:
+            future.result(timeout=5)
+
+    assert requests_mock.call_count == 1
+    assert changes == [token]
