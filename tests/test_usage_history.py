@@ -112,3 +112,38 @@ def test_usage_history_normalizes_single_appliance_and_query_options(requests_mo
     assert query["bucket"] == "MIN"
     assert query["operation"] == "SUM"
     assert query["sort_direction"] == "DESC"
+
+
+@pytest.mark.parametrize(
+    "direction,expected",
+    [
+        ("ASC", ["2026-12-01 00:00:00", "2026-12-01 06:00:00"]),
+        ("DESC", ["2026-12-01 06:00:00", "2026-12-01 00:00:00"]),
+    ],
+)
+def test_usage_history_orders_samples_when_api_ignores_sort(
+    requests_mock, direction, expected
+):
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/user_id/devices/meter/query"
+    requests_mock.post(
+        url,
+        json={
+            "data": [
+                {
+                    "usage_history": [
+                        {"datetime": "2026-12-01 00:00:00", "value": 1.0},
+                        {"datetime": "2026-12-01 06:00:00", "value": 2.0},
+                    ]
+                }
+            ]
+        },
+    )
+    samples = FlumeClient(auth).get_usage_history(
+        "meter",
+        "2026-12-01 00:00:00",
+        "2026-12-02 00:00:00",
+        "HR",
+        sort_direction=direction,
+    )
+    assert [sample.datetime for sample in samples] == expected

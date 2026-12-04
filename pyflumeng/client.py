@@ -412,11 +412,16 @@ class FlumeClient:
         if types is not None:
             filters = (types,) if isinstance(types, str) else types
             query["types"] = [item.upper() for item in filters]
-        return [
+        samples = [
             UsageSample(sample)
             for result in self.query(device_id, {"queries": [query]})
             for sample in result.get("usage_history", [])
         ]
+        return sorted(
+            samples,
+            key=lambda sample: sample.datetime or "",
+            reverse=sort_direction.upper() == "DESC",
+        )
 
     def portal_query(
         self, device_id: ResourceId, payload: JSONDict
