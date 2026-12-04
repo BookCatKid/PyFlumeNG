@@ -111,11 +111,13 @@ class FlumeData:
             self.device_id, cast(JSONDict, self.query_payload)
         )
         responses = results[0].to_dict()
-        self.samples = {key: cast(List[JSONDict], responses[key]) for key in query_keys}
-        self.values = {
+        samples = {key: cast(List[JSONDict], responses[key]) for key in query_keys}
+        values: QueryValues = {
             key: cast(Optional[float], rows[0]["value"]) if len(rows) == 1 else None
-            for key, rows in self.samples.items()
+            for key, rows in samples.items()
         }
+        self.samples = samples
+        self.values = values
 
     @classmethod
     def generate_api_query_payload(

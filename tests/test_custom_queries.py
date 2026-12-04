@@ -100,3 +100,29 @@ def test_custom_query_exposes_all_samples_without_changing_scalar_values(request
         "single": [{"value": 5.0}],
     }
     assert data.values == {"series": None, "empty": None, "single": 5.0}
+
+
+def test_invalid_sample_does_not_publish_partial_results(requests_mock):
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    requests_mock.post(
+        url,
+        [
+            {"json": {"data": [{"sample": [{"value": 4.5}]}]}},
+            {"json": {"data": [{"sample": [{"datetime": "2026-12-01 00:00:00"}]}]}},
+        ],
+    )
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": "sample"}]},
+        update_on_init=False,
+    )
+    data.update_force()
+
+    with pytest.raises(KeyError):
+        data.update_force()
+
+    assert data.samples == {"sample": [{"value": 4.5}]}
+    assert data.values == {"sample": 4.5}
