@@ -66,7 +66,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_portal_device(device_id: ResourceId, **params: JSONValue) -> Optional[Device]`
   Fetch one device using the user-scoped route with portal auth data.
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
-- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: str, bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Sequence[str]] = None) -> List[UsageSample]`
+- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: str, bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
   Query bucketed water usage and optional appliance breakdowns.
 - `portal_query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Run a portal query, splitting requests at the portal's ten-query limit.
@@ -685,7 +685,7 @@ One bucketed device-usage sample, with optional appliance breakdown.
 | Field | Type |
 | --- | --- |
 | `datetime` | `Optional[str]` |
-| `value` | `float` |
+| `value` | `Optional[float]` |
 | `types` | `Optional[Dict[str, float]]` |
 | `predicted` | `Optional[bool]` |
 

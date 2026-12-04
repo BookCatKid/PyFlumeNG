@@ -90,21 +90,22 @@ def test_usage_history_supports_aggregate_and_empty_results(requests_mock):
 def test_usage_history_normalizes_single_appliance_and_query_options(requests_mock):
     auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/user_id/devices/meter/query"
-    requests_mock.post(url, json={"data": [{"usage_history": []}]})
-
-    assert (
-        FlumeClient(auth).get_usage_history(
-            "meter",
-            "2026-12-01 00:00:00",
-            "2026-12-02 00:00:00",
-            "min",
-            types="irrigation",
-            units="gallons",
-            operation="sum",
-            sort_direction="desc",
-        )
-        == []
+    requests_mock.post(
+        url, json={"data": [{"usage_history": [{"types": {"IRRIGATION": 2.5}}]}]}
     )
+
+    samples = FlumeClient(auth).get_usage_history(
+        "meter",
+        "2026-12-01 00:00:00",
+        "2026-12-02 00:00:00",
+        "min",
+        types="irrigation",
+        units="gallons",
+        operation="sum",
+        sort_direction="desc",
+    )
+    assert samples[0].value is None
+    assert samples[0].types == {"IRRIGATION": 2.5}
     query = requests_mock.last_request.json()["queries"][0]
     assert query["types"] == ["IRRIGATION"]
     assert query["units"] == "GALLONS"

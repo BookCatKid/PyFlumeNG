@@ -78,7 +78,8 @@ aggregate samples have a value but no timestamp. Date strings represent the
 device's local time, without a UTC offset.
 
 Appliance classification requires an installation supported by Flume and
-typically becomes available only for completed days. See
+typically becomes available only for completed days. When you omit `ALL` from
+the appliance types, a sample may have no overall `value`. See
 [Flume's query guide](https://flumetech.readme.io/docs/querying-samples) and
 [appliance filters](https://flumetech.readme.io/docs/querying-by-appliance).
 

@@ -395,7 +395,7 @@ class FlumeClient:
         operation: Optional[str] = None,
         units: str = "GALLONS",
         sort_direction: str = "ASC",
-        types: Optional[Sequence[str]] = None,
+        types: Optional[Union[str, Sequence[str]]] = None,
     ) -> List[UsageSample]:
         """Query bucketed water usage and optional appliance breakdowns."""
         query: JSONDict = {

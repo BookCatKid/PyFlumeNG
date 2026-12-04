@@ -606,11 +606,11 @@ class UsageSample(FlumeModel):
     """One bucketed device-usage sample, with optional appliance breakdown."""
 
     datetime: Optional[str]
-    value: float
+    value: Optional[float]
     types: Optional[Dict[str, float]]
     predicted: Optional[bool]
 
-    defaults = {"datetime": None, "value": 0.0, "types": None, "predicted": None}
+    defaults = {"datetime": None, "value": None, "types": None, "predicted": None}
 
 
 class CurrentFlow(FlumeModel):
