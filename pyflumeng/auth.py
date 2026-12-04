@@ -1,6 +1,7 @@
 """Authenticates to Flume API."""
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
 from urllib.parse import parse_qs, urlparse
@@ -22,10 +23,8 @@ from .constants import (  # noqa: WPS300
 from .errors import FlumeAuthError, FlumeResponseError
 from .rate_limit import RateLimitState  # noqa: WPS300
 from .types import FlumeToken, JSONDict, ResourceId  # noqa: WPS300
-from .utils import configure_logger  # noqa: WPS300
 
-# Configure logging
-LOGGER = configure_logger(__name__)
+LOGGER = logging.getLogger(__name__)
 
 
 _OAUTH_CREDENTIAL_ERRORS = frozenset(
@@ -228,7 +227,9 @@ class FlumeAuth:  # noqa: WPS214
         token_expiration = datetime.fromtimestamp(
             self._decoded_token["exp"], tz=timezone.utc
         )
-        time_difference = datetime.now(timezone.utc) + timedelta(hours=12)  # noqa: WPS432
+        time_difference = datetime.now(timezone.utc) + timedelta(
+            hours=12
+        )  # noqa: WPS432
         LOGGER.debug("Token expiration time: %s", token_expiration)  # noqa: WPS323
         LOGGER.debug("Token comparison time: %s", time_difference)  # noqa: WPS323
 

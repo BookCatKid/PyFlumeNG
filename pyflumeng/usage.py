@@ -1,5 +1,6 @@
 """Retrieve usage alert notifications from the Flume API."""
 
+import logging
 from typing import Any, List, Optional, Type, TypeVar, Union, cast
 
 from requests import Session
@@ -9,10 +10,9 @@ from .constants import DEFAULT_TIMEOUT  # noqa: WPS300
 from .models import FlumeModel, UsageAlert, UsageAlertRule, modelize  # noqa: WPS300
 from .types import JSONDict, JSONValue, RequestParams, ResourceId  # noqa: WPS300
 from .utils import api_url as build_api_url  # noqa: WPS300
-from .utils import configure_logger, flume_response_error  # noqa: WPS300
+from .utils import flume_response_error  # noqa: WPS300
 
-# Configure logging
-LOGGER = configure_logger(__name__)
+LOGGER = logging.getLogger(__name__)
 ModelT = TypeVar("ModelT", bound=FlumeModel)
 
 

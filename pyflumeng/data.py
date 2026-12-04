@@ -1,5 +1,6 @@
 """Retrieve data from Flume API."""
 
+import logging
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional, Union, cast
@@ -17,7 +18,6 @@ from .constants import (  # noqa: WPS300
 from .types import QueryPayload, QuerySpec, QueryValues, ResourceId  # noqa: WPS300
 from .utils import (  # noqa: WPS300
     api_url,
-    configure_logger,
     flume_response_error,
     format_start_month,
     format_start_today,
@@ -30,8 +30,7 @@ if sys.version_info >= (3, 9):
 else:  # pragma: no cover - exercised on Python 3.8
     from backports.zoneinfo import ZoneInfo  # noqa: WPS433,WPS440
 
-# Configure logging
-LOGGER = configure_logger(__name__)
+LOGGER = logging.getLogger(__name__)
 
 
 class FlumeData:

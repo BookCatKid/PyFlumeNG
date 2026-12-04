@@ -1,7 +1,6 @@
 """All functions to support Flume App."""
 
 import json
-import logging
 from datetime import datetime, timedelta
 from typing import Any, Union
 from urllib.parse import urlsplit
@@ -25,11 +24,6 @@ def api_url(flume_auth: Any, path: str) -> str:
     if parsed.query:
         normalized += "?" + parsed.query
     return api_base_url(flume_auth).rstrip("/") + "/" + normalized.lstrip("/")
-
-
-def configure_logger(name: str) -> logging.Logger:
-    """Use the application's logging configuration."""
-    return logging.getLogger(name)
 
 
 def format_time(time: datetime) -> str:

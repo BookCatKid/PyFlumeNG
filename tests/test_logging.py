@@ -1,27 +1,25 @@
 """Library logging respects host application configuration."""
 
 import logging
+from importlib import reload
 
-from pyflumeng.utils import configure_logger
+from pyflumeng import data
 
 
-def test_configure_logger_preserves_application_configuration():
-    """Repeated setup must not change logger level, handlers, or propagation."""
-    logger = logging.getLogger("pyflumeng.test_logging")
-    logger.setLevel(logging.DEBUG)
-    logger.propagate = False
+def test_import_preserves_application_logging():
+    """Importing a module must not change its logger configuration."""
+    logger = logging.getLogger(data.__name__)
+    previous_level = logger.level
     handler = logging.NullHandler()
     logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
     try:
-        assert configure_logger(logger.name) is logger
-        assert configure_logger(logger.name) is logger
+        reload(data)
         assert logger.level == logging.DEBUG
-        assert logger.propagate is False
         assert logger.handlers == [handler]
     finally:
         logger.removeHandler(handler)
-        logger.setLevel(logging.NOTSET)
-        logger.propagate = True
+        logger.setLevel(previous_level)
 
 
 def test_device_response_is_not_logged_verbatim(requests_mock, caplog):
