@@ -167,34 +167,38 @@ def test_concurrent_401_reuses_single_rotated_refresh_token(requests_mock):
     assert attempts == [CONST_FLUME_TOKEN["refresh_token"]]
 
 
-def test_retried_stream_rewinds_to_original_position(requests_mock):
-    """A retried upload sends the original file payload, not an empty stream."""
+def test_unauthorized_upload_is_not_resent(requests_mock):
+    """A 401 must not send a data or multipart upload a second time."""
     from io import BytesIO
 
-    from pyflumeng.constants import URL_OAUTH_TOKEN
+    import pytest
+
+    from pyflumeng.errors import FlumeHTTPError
+
+    for body in (BytesIO(b"payload"), b"payload"):
+        auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        session = Session()
+        response = Response()
+        response.status_code = 401
+        response._content = b"Unauthorized"
+        session.request = Mock(return_value=response)
+        with pytest.raises(FlumeHTTPError, match="replay"):
+            FlumeClient(auth, http_session=session).request(
+                "POST", "/upload", data=body
+            )
+        assert session.request.call_count == 1
 
     auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
-    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [dict(CONST_FLUME_TOKEN)]})
-    observed = []
-
-    def send(method, url, **kwargs):
-        observed.append(kwargs["data"].read())
-        response = Response()
-        response.status_code = 401 if len(observed) == 1 else 200
-        response._content = (
-            b"Unauthorized" if len(observed) == 1 else b'{"success":true}'
-        )
-        return response
-
     session = Session()
-    session.request = Mock(side_effect=send)
-    payload = BytesIO(b"prefix-payload")
-    payload.seek(7)
-
-    assert FlumeClient(auth, http_session=session).request(
-        "POST", "/upload", data=payload
-    )["success"]
-    assert observed == [b"payload", b"payload"]
+    response = Response()
+    response.status_code = 401
+    response._content = b"Unauthorized"
+    session.request = Mock(return_value=response)
+    with pytest.raises(FlumeHTTPError, match="replay"):
+        FlumeClient(auth, http_session=session).request(
+            "POST", "/upload", files={"attachment": BytesIO(b"payload")}
+        )
+    assert session.request.call_count == 1
 
 
 def test_non_replayable_stream_is_not_retried():
