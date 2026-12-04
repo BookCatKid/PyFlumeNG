@@ -48,12 +48,17 @@ data = pyflumeng.FlumeData(
 same user-scoped query route is sent to `https://api.flumewater.com`; with
 `PersonalAuth`, it remains on `https://api.flumetech.com`.
 
-`update()` applies the legacy rate limiter. `update_force()` performs the query
-immediately. The default `scan_interval` is 60 minutes. When you pass a custom
-`query_payload`, PyFlumeNG sends that payload unchanged on every update and the
-scan interval is not used. `query_payload` is a typed `QueryPayload`, and
-`values` is a `QueryValues` mapping from request IDs to numeric values or
-`None`.
+`update()` and `update_force()` both fetch immediately. There is no
+library-level polling delay; callers remain responsible for Flume's API quotas.
+The default `scan_interval` is 60 minutes.
+
+Default queries use `units="GALLONS"` and also accept `LITERS`, `CUBIC_FEET`,
+or `CUBIC_METERS` (case-insensitive). Set `units` on `FlumeData`, or pass it to
+`generate_api_query_payload()`. When you pass a custom `query_payload`,
+PyFlumeNG sends it unchanged on every update; neither `units` nor
+`scan_interval` overrides a custom payload. `query_payload` is a typed
+`QueryPayload`, and `values` is a `QueryValues` mapping from request IDs to
+numeric values or `None`.
 
 To start from PyFlumeNG's standard query set and customize it, generate the
 payload without constructing a `FlumeData` instance:

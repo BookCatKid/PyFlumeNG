@@ -5,12 +5,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional, Union, cast
 
-from ratelimit import limits, sleep_and_retry
 from requests import Session
 
 from .auth import FlumeAuth, FlumePortalAuth  # noqa: WPS300
 from .constants import (  # noqa: WPS300
-    API_LIMIT,
     CONST_OPERATION,
     CONST_UNIT_OF_MEASUREMENT,
     DEFAULT_TIMEOUT,
@@ -46,6 +44,7 @@ class FlumeData:
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
         query_payload: Optional[QueryPayload] = None,
+        units: str = CONST_UNIT_OF_MEASUREMENT,
     ) -> None:
         """
 
@@ -58,13 +57,15 @@ class FlumeData:
             scan_interval: duration of scan, ex: 60 minutes.
             update_on_init: update on initialization.
             http_session: Requests Session()
-            timeout: Requests timeout for throttling.
+            timeout: Requests timeout.
             query_payload: Specific query_payload to request for device.
+            units: Unit of measurement for default queries.
 
         """
         self._timeout: float = timeout
         self._flume_auth: Union[FlumeAuth, FlumePortalAuth] = flume_auth
         self._scan_interval: timedelta = scan_interval
+        self._units = units.upper()
         self.device_id: ResourceId = device_id
         self.device_tz: str = device_tz
         self.values: QueryValues = {}  # noqa: WPS110
@@ -73,6 +74,7 @@ class FlumeData:
             self.query_payload = self.generate_api_query_payload(
                 self._scan_interval,
                 device_tz,
+                units=self._units,
             )
         else:
             self.query_payload = query_payload
@@ -83,24 +85,17 @@ class FlumeData:
         if update_on_init:
             self.update()
 
-    @sleep_and_retry
-    @limits(calls=2, period=API_LIMIT)
     def update(self) -> None:
-        """
-        Return updated value for session.
-
-        Returns:
-            Returns status of update
-
-        """
-        return self.update_force()
+        """Fetch current data from Flume."""
+        self.update_force()
 
     def update_force(self) -> None:
-        """Return updated value for session without auto retry or limits."""
+        """Fetch current data from Flume."""
         if self._uses_default_query_payload:
             self.query_payload = self.generate_api_query_payload(
                 self._scan_interval,
                 self.device_tz,
+                units=self._units,
             )
         query_keys = [query["request_id"] for query in self.query_payload["queries"]]
 
@@ -149,17 +144,20 @@ class FlumeData:
         cls,
         scan_interval: timedelta,
         device_tz: str,
+        units: str = CONST_UNIT_OF_MEASUREMENT,
     ) -> QueryPayload:
         """Generate API Query payload to support getting data from Flume API.
 
         Args:
             scan_interval (_type_): Interval to scan.
             device_tz (_type_): Time Zone of Flume device.
+            units: Flume API units.
 
         Returns:
             JSON: API Query to retrieve API details.
         """
         _ = cls
+        units = units.upper()
         datetime_localtime = datetime.now(timezone.utc).astimezone(ZoneInfo(device_tz))
 
         queries: List[QuerySpec] = [
@@ -171,7 +169,7 @@ class FlumeData:
                 ),
                 "until_datetime": format_time(datetime_localtime.replace(second=0)),
                 "operation": CONST_OPERATION,
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
             {
                 "request_id": "today",
@@ -179,7 +177,7 @@ class FlumeData:
                 "since_datetime": format_start_today(datetime_localtime),
                 "until_datetime": format_time(datetime_localtime),
                 "operation": CONST_OPERATION,
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
             {
                 "request_id": "week_to_date",
@@ -187,14 +185,14 @@ class FlumeData:
                 "since_datetime": format_start_week(datetime_localtime),
                 "until_datetime": format_time(datetime_localtime),
                 "operation": CONST_OPERATION,
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
             {
                 "request_id": "month_to_date",
                 "bucket": "MON",
                 "since_datetime": format_start_month(datetime_localtime),
                 "until_datetime": format_time(datetime_localtime),
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
             {
                 "request_id": "last_60_min",
@@ -204,7 +202,7 @@ class FlumeData:
                 ),
                 "until_datetime": format_time(datetime_localtime),
                 "operation": CONST_OPERATION,
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
             {
                 "request_id": "last_24_hrs",
@@ -212,7 +210,7 @@ class FlumeData:
                 "since_datetime": format_time(datetime_localtime - timedelta(hours=24)),
                 "until_datetime": format_time(datetime_localtime),
                 "operation": CONST_OPERATION,
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
             {
                 "request_id": "last_30_days",
@@ -222,7 +220,7 @@ class FlumeData:
                 ),
                 "until_datetime": format_time(datetime_localtime),
                 "operation": CONST_OPERATION,
-                "units": CONST_UNIT_OF_MEASUREMENT,
+                "units": units,
             },
         ]
         return {"queries": queries}
