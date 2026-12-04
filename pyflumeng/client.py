@@ -50,6 +50,7 @@ from .models import (
     UsageAlertRule,
     UsageBreakdown,
     UsageBreakdownCategory,
+    UsageSample,
     User,
 )
 from .semantics import (
@@ -381,6 +382,45 @@ class FlumeClient:
                 QueryResult,
                 json=payload,
             ),
+        )
+
+    def get_usage_history(
+        self,
+        device_id: ResourceId,
+        since_datetime: str,
+        until_datetime: str,
+        bucket: str,
+        *,
+        group_multiplier: int = 1,
+        operation: Optional[str] = None,
+        units: str = "GALLONS",
+        sort_direction: str = "ASC",
+        types: Optional[Union[str, Sequence[str]]] = None,
+    ) -> List[UsageSample]:
+        """Query bucketed water usage and optional appliance breakdowns."""
+        query: JSONDict = {
+            "request_id": "usage_history",
+            "since_datetime": since_datetime,
+            "until_datetime": until_datetime,
+            "bucket": bucket.upper(),
+            "group_multiplier": group_multiplier,
+            "units": units.upper(),
+            "sort_direction": sort_direction.upper(),
+        }
+        if operation is not None:
+            query["operation"] = operation.upper()
+        if types is not None:
+            filters = (types,) if isinstance(types, str) else types
+            query["types"] = [item.upper() for item in filters]
+        samples = [
+            UsageSample(sample)
+            for result in self.query(device_id, {"queries": [query]})
+            for sample in result.get("usage_history", [])
+        ]
+        return sorted(
+            samples,
+            key=lambda sample: sample.datetime or "",
+            reverse=sort_direction.upper() == "DESC",
         )
 
     def portal_query(
