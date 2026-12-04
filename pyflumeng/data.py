@@ -1,22 +1,26 @@
 """Retrieve data from Flume API."""
 
-import logging
 import sys
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional, Union, cast
+from typing import Dict, List, Optional, Union, cast
 
 from requests import Session
 
 from .auth import FlumeAuth, FlumePortalAuth  # noqa: WPS300
+from .client import FlumeClient  # noqa: WPS300
 from .constants import (  # noqa: WPS300
     CONST_OPERATION,
     CONST_UNIT_OF_MEASUREMENT,
     DEFAULT_TIMEOUT,
 )
-from .types import QueryPayload, QuerySpec, QueryValues, ResourceId  # noqa: WPS300
+from .types import (
+    JSONDict,
+    QueryPayload,
+    QuerySpec,
+    QueryValues,
+    ResourceId,
+)  # noqa: WPS300
 from .utils import (  # noqa: WPS300
-    api_url,
-    flume_response_error,
     format_start_month,
     format_start_today,
     format_start_week,
@@ -27,8 +31,6 @@ if sys.version_info >= (3, 9):
     from zoneinfo import ZoneInfo  # noqa: WPS433
 else:  # pragma: no cover - exercised on Python 3.8
     from backports.zoneinfo import ZoneInfo  # noqa: WPS433,WPS440
-
-LOGGER = logging.getLogger(__name__)
 
 
 class FlumeData:
@@ -69,6 +71,7 @@ class FlumeData:
         self.device_id: ResourceId = device_id
         self.device_tz: str = device_tz
         self.values: QueryValues = {}  # noqa: WPS110
+        self.samples: Dict[str, List[JSONDict]] = {}
         self._uses_default_query_payload = query_payload is None
         if query_payload is None:
             self.query_payload = self.generate_api_query_payload(
@@ -99,45 +102,20 @@ class FlumeData:
             )
         query_keys = [query["request_id"] for query in self.query_payload["queries"]]
 
-        url = api_url(
+        client = FlumeClient(
             self._flume_auth,
-            "/users/{0}/devices/{1}/query".format(
-                self._flume_auth.user_id,
-                self.device_id,
-            ),
-        )
-        response = self._http_session.post(
-            url,
-            json=cast(Any, self.query_payload),
-            headers=self._flume_auth.authorization_header,
+            http_session=self._http_session,
             timeout=self._timeout,
         )
-
-        LOGGER.debug("Update URL: %s", url)  # noqa: WPS323
-
-        # Check for response errors.
-        flume_response_error(
-            "Can't update flume data for user id {0}".format(self._flume_auth.user_id),
-            response,
+        results = client.portal_query(
+            self.device_id, cast(JSONDict, self.query_payload)
         )
-
-        responses = response.json()["data"][0]
-
-        # Step 1: Initialize an empty dictionary
-        values_dict: QueryValues = {}
-
-        # Step 2: Loop through each key requested in the payload that was sent
-        for key in query_keys:
-            # Step 3: Check the length of the responses for the current key
-            if len(responses[key]) == 1:
-                # Step 4: Assign the value to the dictionary if the condition is met
-                values_dict[key] = responses[key][0]["value"]
-            else:
-                # Step 5: Assign None to the dictionary if the condition is not met
-                values_dict[key] = None
-
-        # Step 6: Assign the result to self.values
-        self.values = values_dict  # noqa: WPS110
+        responses = results[0].to_dict()
+        self.samples = {key: cast(List[JSONDict], responses[key]) for key in query_keys}
+        self.values = {
+            key: cast(Optional[float], rows[0]["value"]) if len(rows) == 1 else None
+            for key, rows in self.samples.items()
+        }
 
     @classmethod
     def generate_api_query_payload(

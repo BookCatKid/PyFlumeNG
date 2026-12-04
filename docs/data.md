@@ -58,7 +58,9 @@ or `CUBIC_METERS` (case-insensitive). Set `units` on `FlumeData`, or pass it to
 PyFlumeNG sends it unchanged on every update; neither `units` nor
 `scan_interval` overrides a custom payload. `query_payload` is a typed
 `QueryPayload`, and `values` is a `QueryValues` mapping from request IDs to
-numeric values or `None`.
+numeric values or `None`. All response samples are available in `samples`
+by request ID, including timestamps in multi-point custom queries. Payloads
+with more than ten queries are automatically batched for the Flume API.
 
 To start from PyFlumeNG's standard query set and customize it, generate the
 payload without constructing a `FlumeData` instance:
