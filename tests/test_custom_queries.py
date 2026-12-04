@@ -149,7 +149,7 @@ def test_legacy_query_errors_keep_response_error_contract(requests_mock, status)
 
 
 def test_unsuccessful_query_envelope_is_response_error(requests_mock):
-    from pyflumeng.errors import FlumeResponseError
+    from pyflumeng.errors import FlumeHTTPError, FlumeResponseError
 
     auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
@@ -162,8 +162,10 @@ def test_unsuccessful_query_envelope_is_response_error(requests_mock):
         update_on_init=False,
     )
 
-    with pytest.raises(FlumeResponseError, match="unsuccessful"):
+    with pytest.raises(FlumeResponseError, match="unsuccessful") as raised:
         data.update_force()
+    assert isinstance(raised.value, FlumeHTTPError)
+    assert raised.value.envelope["message"] == "Query rejected"
 
 
 def test_batching_preserves_method_and_private_request_ids(requests_mock):
@@ -195,3 +197,43 @@ def test_batching_preserves_method_and_private_request_ids(requests_mock):
 
     assert data.values == values
     assert set(data.samples) == set(ids)
+
+
+def test_non_mapping_api_error_preserves_typed_exception(requests_mock):
+    from pyflumeng.errors import FlumeHTTPError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    requests_mock.post(url, status_code=400, json=["unexpected", "response"])
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": "sample"}]},
+        update_on_init=False,
+    )
+
+    with pytest.raises(FlumeHTTPError) as raised:
+        data.update_force()
+    assert raised.value.status_code == 400
+
+
+def test_rate_limit_exception_keeps_retry_metadata(requests_mock):
+    from pyflumeng.errors import FlumeRateLimitError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    requests_mock.post(
+        url, status_code=429, headers={"Retry-After": "24"}, json={"success": False}
+    )
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": "sample"}]},
+        update_on_init=False,
+    )
+
+    with pytest.raises(FlumeRateLimitError) as raised:
+        data.update_force()
+    assert raised.value.retry_after == "24"

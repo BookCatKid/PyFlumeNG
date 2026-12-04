@@ -25,7 +25,6 @@ from .errors import (
     FlumeCapabilityError,
     FlumeHTTPError,
     FlumeRateLimitError,
-    FlumeResponseError,
 )
 from .models import (
     AccuracyResult,
@@ -168,13 +167,14 @@ class FlumeClient:
             if self.rate_limit is not None:
                 self.rate_limit.update_from_headers(response.headers)
             try:
-                envelope = response.json()
+                decoded = response.json()
             except ValueError as exc:
-                envelope = {}
+                decoded = {}
                 if response.status_code < 200 or response.status_code >= 300:
                     raise FlumeHTTPError(
                         "Flume returned a non-JSON error", response
                     ) from exc
+            envelope = decoded if isinstance(decoded, dict) else {}
             if response.status_code == 401 and not retried:
                 self.auth.refresh()
                 retried = True
@@ -186,7 +186,9 @@ class FlumeClient:
             if response.status_code < 200 or response.status_code >= 300:
                 raise FlumeHTTPError("Flume API request failed", response, envelope)
             if envelope.get("success") is False:
-                raise FlumeResponseError("Flume API returned an unsuccessful response")
+                raise FlumeHTTPError(
+                    "Flume API returned an unsuccessful response", response, envelope
+                )
             return envelope
 
     @overload
