@@ -1,0 +1,257 @@
+"""Transport calls report their own HTTP results and current rate-limit state."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import Mock
+
+from requests import Response, Session
+
+from pyflumeng import FlumeAuth, FlumeClient
+from pyflumeng.rate_limit import RateLimitState
+
+from .constants import CONST_FLUME_TOKEN
+
+
+def test_overlapping_raw_requests_return_their_own_responses():
+    first_parsing = Event()
+    resume_first = Event()
+    first = Response()
+    first.status_code = 200
+    second = Response()
+    second.status_code = 200
+    second._content = b'{"success":true,"data":[]}'
+
+    def parse_first():
+        first_parsing.set()
+        assert resume_first.wait(5)
+        return {"success": True, "data": []}
+
+    first.json = parse_first
+    session = Session()
+    session.request = Mock(
+        side_effect=lambda method, url, **kwargs: (
+            first if url.endswith("/first") else second
+        )
+    )
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    client = FlumeClient(auth, http_session=session)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        pending = executor.submit(client.raw_response, "GET", "/first")
+        try:
+            assert first_parsing.wait(5)
+            assert client.raw_response("GET", "/second") is second
+            assert client.last_response is second
+        finally:
+            resume_first.set()
+        assert pending.result() is first
+
+
+def test_retry_after_clears_on_subsequent_response():
+    state = RateLimitState(120)
+    state.update_from_headers({"Retry-After": "30", "X-RateLimit-Remaining": "0"})
+    assert state.retry_after == "30"
+
+    state.update_from_headers({"X-RateLimit-Remaining": "75"})
+    assert state.remaining == 75
+    assert state.retry_after is None
+
+
+def test_non_json_401_refreshes_and_retries(requests_mock):
+    """An expired token response should refresh even when the body is HTML."""
+    from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}"
+    requests_mock.get(
+        url,
+        [
+            {"status_code": 401, "text": "<html>expired</html>"},
+            {"json": {"success": True, "data": [{"id": auth.user_id}]}},
+        ],
+    )
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [dict(CONST_FLUME_TOKEN)]})
+
+    result = FlumeClient(auth).request("GET", f"/users/{auth.user_id}")
+
+    assert result["success"] is True
+    assert requests_mock.call_count == 3
+    assert [request.method for request in requests_mock.request_history] == [
+        "GET",
+        "POST",
+        "GET",
+    ]
+
+
+def test_non_json_429_preserves_rate_limit_error(requests_mock):
+    """Rate-limit errors do not depend on a JSON response envelope."""
+    import pytest
+
+    from pyflumeng.constants import API_BASE_URL
+    from pyflumeng.errors import FlumeRateLimitError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    requests_mock.get(
+        f"{API_BASE_URL}/users/{auth.user_id}",
+        status_code=429,
+        text="Too Many Requests",
+        headers={"Retry-After": "19"},
+    )
+    with pytest.raises(FlumeRateLimitError) as error:
+        FlumeClient(auth).get_user()
+
+    assert error.value.status_code == 429
+    assert error.value.retry_after == "19"
+
+
+def test_concurrent_401_reuses_single_rotated_refresh_token(requests_mock):
+    """Both rejected requests reuse one real refresh-token rotation."""
+    from datetime import datetime, timedelta, timezone
+    from threading import Barrier
+
+    import jwt
+
+    from pyflumeng.constants import URL_OAUTH_TOKEN
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    original_access = auth.token["access_token"]
+    renewed_access = jwt.encode(
+        {
+            "user_id": auth.user_id,
+            "exp": int((datetime.now(timezone.utc) + timedelta(hours=4)).timestamp()),
+        },
+        "test-key-long-enough-for-hmac-sha256",
+        algorithm="HS256",
+    )
+    barrier = Barrier(2)
+    attempts = []
+
+    def read(method, url, **kwargs):
+        if kwargs["headers"]["authorization"] == f"Bearer {original_access}":
+            barrier.wait(timeout=5)
+            response = Response()
+            response.status_code = 401
+            response._content = b"Expired token"
+            return response
+        assert kwargs["headers"]["authorization"] == f"Bearer {renewed_access}"
+        response = Response()
+        response.status_code = 200
+        response._content = b'{"success":true,"data":[]}'
+        return response
+
+    def refresh(request, context):
+        attempts.append(request.json()["refresh_token"])
+        assert attempts == [CONST_FLUME_TOKEN["refresh_token"]]
+        return {
+            "data": [
+                dict(
+                    CONST_FLUME_TOKEN,
+                    access_token=renewed_access,
+                    refresh_token="rotated",
+                )
+            ]
+        }
+
+    session = Session()
+    session.request = Mock(side_effect=read)
+    requests_mock.post(URL_OAUTH_TOKEN, json=refresh)
+    client = FlumeClient(auth, http_session=session)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(
+            executor.map(
+                lambda _: client.request("GET", f"/users/{auth.user_id}"), range(2)
+            )
+        )
+
+    assert all(result["success"] for result in results)
+    assert attempts == [CONST_FLUME_TOKEN["refresh_token"]]
+
+
+def test_unauthorized_upload_is_not_resent(requests_mock):
+    """A 401 refreshes credentials but never resends the upload body."""
+    from io import BytesIO
+
+    import pytest
+
+    from pyflumeng.constants import URL_OAUTH_TOKEN
+    from pyflumeng.errors import FlumeHTTPError
+
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
+    )
+
+    for body in (BytesIO(b"payload"), b"payload"):
+        auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        session = Session()
+        response = Response()
+        response.status_code = 401
+        response._content = b"Unauthorized"
+        session.request = Mock(return_value=response)
+        with pytest.raises(FlumeHTTPError, match="replay"):
+            FlumeClient(auth, http_session=session).request(
+                "POST", "/upload", data=body
+            )
+        assert session.request.call_count == 1
+        assert auth.token["refresh_token"] == "rotated"
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    session = Session()
+    response = Response()
+    response.status_code = 401
+    response._content = b"Unauthorized"
+    session.request = Mock(return_value=response)
+    with pytest.raises(FlumeHTTPError, match="replay"):
+        FlumeClient(auth, http_session=session).request(
+            "POST", "/upload", files={"attachment": BytesIO(b"payload")}
+        )
+    assert session.request.call_count == 1
+    assert auth.token["refresh_token"] == "rotated"
+
+
+def test_non_replayable_stream_is_not_retried(requests_mock):
+    """An exhausted one-shot body must not be silently resent empty."""
+    import pytest
+
+    from pyflumeng.constants import URL_OAUTH_TOKEN
+    from pyflumeng.errors import FlumeHTTPError
+
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
+    )
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    session = Session()
+    sent = []
+
+    def send(method, url, **kwargs):
+        sent.append(list(kwargs["data"]))
+        response = Response()
+        response.status_code = 401
+        response._content = b"Unauthorized"
+        return response
+
+    session.request = Mock(side_effect=send)
+    with pytest.raises(FlumeHTTPError, match="replay"):
+        FlumeClient(auth, http_session=session).request(
+            "POST", "/upload", data=iter([b"payload"])
+        )
+    assert sent == [[b"payload"]]
+
+
+def test_malformed_success_body_is_not_silently_accepted(requests_mock):
+    import pytest
+
+    from pyflumeng.constants import API_BASE_URL
+    from pyflumeng.errors import FlumeResponseError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}"
+    requests_mock.get(url, [{"text": "not-json"}, {"json": []}, {"status_code": 204}])
+    client = FlumeClient(auth)
+    with pytest.raises(FlumeResponseError):
+        client.request("GET", f"/users/{auth.user_id}")
+    with pytest.raises(FlumeResponseError):
+        client.request("GET", f"/users/{auth.user_id}")
+    assert client.request("GET", f"/users/{auth.user_id}") == {}
