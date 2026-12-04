@@ -126,3 +126,72 @@ def test_invalid_sample_does_not_publish_partial_results(requests_mock):
 
     assert data.samples == {"sample": [{"value": 4.5}]}
     assert data.values == {"sample": 4.5}
+
+
+@pytest.mark.parametrize("status", [400, 429])
+def test_legacy_query_errors_keep_response_error_contract(requests_mock, status):
+    from pyflumeng.errors import FlumeHTTPError, FlumeResponseError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    requests_mock.post(url, status_code=status, json={"success": False})
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": "sample"}]},
+        update_on_init=False,
+    )
+
+    with pytest.raises(FlumeResponseError) as error:
+        data.update_force()
+    assert isinstance(error.value, FlumeHTTPError)
+
+
+def test_unsuccessful_query_envelope_is_response_error(requests_mock):
+    from pyflumeng.errors import FlumeResponseError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    requests_mock.post(url, json={"success": False, "message": "Query rejected"})
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": "sample"}]},
+        update_on_init=False,
+    )
+
+    with pytest.raises(FlumeResponseError, match="unsuccessful"):
+        data.update_force()
+
+
+def test_batching_preserves_method_and_private_request_ids(requests_mock):
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    ids = ["_hidden", "to_dict"] + [f"item_{i}" for i in range(9)]
+    values = dict(zip(ids, range(11)))
+
+    def respond(request, context):
+        return {
+            "success": True,
+            "data": [
+                {
+                    query["request_id"]: [{"value": values[query["request_id"]]}]
+                    for query in request.json()["queries"]
+                }
+            ],
+        }
+
+    requests_mock.post(url, json=respond)
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": item} for item in ids]},
+        update_on_init=False,
+    )
+    data.update_force()
+
+    assert data.values == values
+    assert set(data.samples) == set(ids)

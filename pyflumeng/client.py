@@ -21,7 +21,12 @@ from requests import Response, Session
 
 from .auth import FlumeAuth, FlumePortalAuth
 from .constants import API_BASE_URL, PORTAL_API_URL
-from .errors import FlumeCapabilityError, FlumeHTTPError, FlumeRateLimitError
+from .errors import (
+    FlumeCapabilityError,
+    FlumeHTTPError,
+    FlumeRateLimitError,
+    FlumeResponseError,
+)
 from .models import (
     AccuracyResult,
     ApiClient,
@@ -180,6 +185,8 @@ class FlumeClient:
                 )
             if response.status_code < 200 or response.status_code >= 300:
                 raise FlumeHTTPError("Flume API request failed", response, envelope)
+            if envelope.get("success") is False:
+                raise FlumeResponseError("Flume API returned an unsuccessful response")
             return envelope
 
     @overload
@@ -396,7 +403,9 @@ class FlumeClient:
             chunk_payload = dict(payload)
             chunk_payload["queries"] = queries[offset : offset + 10]
             for result in self.query(device_id, cast(JSONDict, chunk_payload)):
-                combined.update(result.to_dict())
+                for key, value in vars(result).items():
+                    if key != "_present_fields":
+                        combined[key] = value
         return [combined]
 
     def get_current_flow(self, device_id: ResourceId) -> Optional[CurrentFlow]:
