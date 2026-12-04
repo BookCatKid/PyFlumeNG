@@ -23,7 +23,7 @@ class FlumeCapabilityError(FlumeError):
     """Raised when an auth flow lacks a required API capability."""
 
 
-class FlumeHTTPError(FlumeError):
+class FlumeHTTPError(FlumeResponseError):
     """Raised for a non-successful Flume API response."""
 
     def __init__(

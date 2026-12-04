@@ -184,13 +184,18 @@ class FlumeClient:
             if self.rate_limit is not None:
                 self.rate_limit.update_from_headers(response.headers)
             try:
-                envelope = response.json()
+                decoded = response.json()
             except ValueError as exc:
                 if 200 <= response.status_code < 300 and response.status_code != 204:
                     raise FlumeResponseError(
                         "Flume returned a non-JSON response"
                     ) from exc
-                envelope = {}
+                decoded = {}
+            if not isinstance(decoded, dict):
+                if 200 <= response.status_code < 300:
+                    raise FlumeResponseError("Flume returned a non-object response")
+                decoded = {}
+            envelope = decoded
             if response.status_code == 401 and not retried:
                 with self.auth._refresh_lock:
                     if self.auth.token is sent_token:
@@ -207,8 +212,10 @@ class FlumeClient:
                 )
             if response.status_code < 200 or response.status_code >= 300:
                 raise FlumeHTTPError("Flume API request failed", response, envelope)
-            if not isinstance(envelope, dict):
-                raise FlumeResponseError("Flume returned a non-object response")
+            if envelope.get("success") is False:
+                raise FlumeHTTPError(
+                    "Flume API returned an unsuccessful response", response, envelope
+                )
             return envelope, response
 
     @overload

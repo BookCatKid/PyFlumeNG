@@ -39,7 +39,7 @@ Authenticate using the customer portal OAuth authorization-code flow.
 - `ensure_valid() -> None`
   Refresh when the portal token approaches expiry.
 - `logout() -> JSONDict`
-  Revoke the portal refresh token and clear local authentication state.
+  Revoke any portal refresh token and clear local authentication state.
 
 ### `FlumeClient`
 
