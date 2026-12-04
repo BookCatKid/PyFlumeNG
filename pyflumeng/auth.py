@@ -1,6 +1,7 @@
 """Authenticates to Flume API."""
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from threading import RLock
 from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
@@ -23,10 +24,8 @@ from .constants import (  # noqa: WPS300
 from .errors import FlumeAuthError, FlumeResponseError
 from .rate_limit import RateLimitState  # noqa: WPS300
 from .types import FlumeToken, JSONDict, ResourceId  # noqa: WPS300
-from .utils import configure_logger  # noqa: WPS300
 
-# Configure logging
-LOGGER = configure_logger(__name__)
+LOGGER = logging.getLogger(__name__)
 
 
 _OAUTH_CREDENTIAL_ERRORS = frozenset(

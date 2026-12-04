@@ -7,10 +7,7 @@ from requests import Session
 from .auth import FlumeAuth, FlumePortalAuth  # noqa: WPS300
 from .constants import DEFAULT_TIMEOUT  # noqa: WPS300
 from .models import Device, modelize  # noqa: WPS300
-from .utils import api_url, configure_logger, flume_response_error  # noqa: WPS300
-
-# Configure logging
-LOGGER = configure_logger(__name__)
+from .utils import api_url, flume_response_error  # noqa: WPS300
 
 
 class FlumeDeviceList:
@@ -64,8 +61,6 @@ class FlumeDeviceList:
             params=query_string,
             timeout=self._timeout,
         )
-
-        LOGGER.debug("get_devices Response: %s", response.text)  # noqa: WPS323
 
         # Check for response errors.
         flume_response_error("Impossible to retreive devices", response)

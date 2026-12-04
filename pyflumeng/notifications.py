@@ -1,5 +1,6 @@
 """Retrieve notifications from Flume API."""
 
+import logging
 from typing import Any, List, Optional, Union, cast
 
 from requests import Session
@@ -9,10 +10,9 @@ from .constants import DEFAULT_TIMEOUT  # noqa: WPS300
 from .models import Notification, modelize  # noqa: WPS300
 from .types import JSONDict, RequestParams  # noqa: WPS300
 from .utils import api_url as build_api_url  # noqa: WPS300
-from .utils import configure_logger, flume_response_error  # noqa: WPS300
+from .utils import flume_response_error  # noqa: WPS300
 
-# Configure logging
-LOGGER = configure_logger(__name__)
+LOGGER = logging.getLogger(__name__)
 
 
 class FlumeNotificationList:
@@ -119,8 +119,6 @@ class FlumeNotificationList:
             params=cast(Any, query_string),
             timeout=self._timeout,
         )
-
-        LOGGER.debug(f"_get_notification_request Response: {response.text}")
 
         # Check for response errors.
         flume_response_error("Impossible to retrieve notifications", response)

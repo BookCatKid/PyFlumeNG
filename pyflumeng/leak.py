@@ -8,10 +8,7 @@ from .auth import FlumeAuth, FlumePortalAuth  # noqa: WPS300
 from .constants import DEFAULT_TIMEOUT  # noqa: WPS300
 from .models import Leak, modelize  # noqa: WPS300
 from .types import ResourceId  # noqa: WPS300
-from .utils import api_url, configure_logger, flume_response_error  # noqa: WPS300
-
-# Configure logging
-LOGGER = configure_logger(__name__)
+from .utils import api_url, flume_response_error  # noqa: WPS300
 
 
 class FlumeLeakList:
@@ -79,8 +76,6 @@ class FlumeLeakList:
             params=query_string,
             timeout=self._timeout,
         )
-
-        LOGGER.debug(f"get_leaks Response: {response.text}")
 
         # Check for response errors.
         flume_response_error("Impossible to retrieve leak alerts", response)
