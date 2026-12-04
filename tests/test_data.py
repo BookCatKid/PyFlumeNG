@@ -120,6 +120,7 @@ class TestFlumeData(unittest.TestCase):
             "device_id",
             "America/Los_Angeles",
             query_payload=custom_payload,
+            units="liters",
             http_session=Session(),
             update_on_init=False,
         )

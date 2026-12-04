@@ -25,7 +25,6 @@ setuptools.setup(
     license="MIT",
     install_requires=[
         "pyjwt",
-        "ratelimit",
         "requests",
         'backports.zoneinfo; python_version<"3.9"',
     ],
