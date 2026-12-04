@@ -123,6 +123,7 @@ class FlumeClient:
         )
         self.base_url: str = (base_url or selected_base_url).rstrip("/")
         self.timeout: float = timeout
+        self.last_response: Optional[Response] = None
         self.rate_limit = auth.rate_limit
 
     def request(
@@ -170,6 +171,7 @@ class FlumeClient:
                 timeout=request_timeout,
                 **kwargs,
             )
+            self.last_response = response
             if self.rate_limit is not None:
                 self.rate_limit.update_from_headers(response.headers)
             try:

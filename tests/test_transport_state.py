@@ -41,6 +41,7 @@ def test_overlapping_raw_requests_return_their_own_responses():
         try:
             assert first_parsing.wait(5)
             assert client.raw_response("GET", "/second") is second
+            assert client.last_response is second
         finally:
             resume_first.set()
         assert pending.result() is first
