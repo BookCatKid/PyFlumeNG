@@ -110,7 +110,7 @@ class FlumeData:
         results = client.portal_query(
             self.device_id, cast(JSONDict, self.query_payload)
         )
-        responses = vars(results[0])
+        responses = results[0].to_dict()
         samples = {key: cast(List[JSONDict], responses[key]) for key in query_keys}
         values: QueryValues = {
             key: cast(Optional[float], rows[0]["value"]) if len(rows) == 1 else None

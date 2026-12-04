@@ -25,6 +25,7 @@ from .errors import (
     FlumeCapabilityError,
     FlumeHTTPError,
     FlumeRateLimitError,
+    FlumeResponseError,
 )
 from .models import (
     AccuracyResult,
@@ -169,12 +170,16 @@ class FlumeClient:
             try:
                 decoded = response.json()
             except ValueError as exc:
-                decoded = {}
-                if response.status_code < 200 or response.status_code >= 300:
-                    raise FlumeHTTPError(
-                        "Flume returned a non-JSON error", response
+                if 200 <= response.status_code < 300 and response.status_code != 204:
+                    raise FlumeResponseError(
+                        "Flume returned a non-JSON response"
                     ) from exc
-            envelope = decoded if isinstance(decoded, dict) else {}
+                decoded = {}
+            if not isinstance(decoded, dict):
+                if 200 <= response.status_code < 300:
+                    raise FlumeResponseError("Flume returned a non-object response")
+                decoded = {}
+            envelope = decoded
             if response.status_code == 401 and not retried:
                 self.auth.refresh()
                 retried = True
@@ -405,9 +410,7 @@ class FlumeClient:
             chunk_payload = dict(payload)
             chunk_payload["queries"] = queries[offset : offset + 10]
             for result in self.query(device_id, cast(JSONDict, chunk_payload)):
-                for key, value in vars(result).items():
-                    if key != "_present_fields":
-                        combined[key] = value
+                combined.update(result.to_dict())
         return [combined]
 
     def get_current_flow(self, device_id: ResourceId) -> Optional[CurrentFlow]:

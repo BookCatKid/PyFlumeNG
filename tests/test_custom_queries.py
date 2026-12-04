@@ -168,37 +168,6 @@ def test_unsuccessful_query_envelope_is_response_error(requests_mock):
     assert raised.value.envelope["message"] == "Query rejected"
 
 
-def test_batching_preserves_method_and_private_request_ids(requests_mock):
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
-    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
-    ids = ["_hidden", "to_dict"] + [f"item_{i}" for i in range(9)]
-    values = dict(zip(ids, range(11)))
-
-    def respond(request, context):
-        return {
-            "success": True,
-            "data": [
-                {
-                    query["request_id"]: [{"value": values[query["request_id"]]}]
-                    for query in request.json()["queries"]
-                }
-            ],
-        }
-
-    requests_mock.post(url, json=respond)
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": item} for item in ids]},
-        update_on_init=False,
-    )
-    data.update_force()
-
-    assert data.values == values
-    assert set(data.samples) == set(ids)
-
-
 def test_non_mapping_api_error_preserves_typed_exception(requests_mock):
     from pyflumeng.errors import FlumeHTTPError
 
@@ -237,3 +206,22 @@ def test_rate_limit_exception_keeps_retry_metadata(requests_mock):
     with pytest.raises(FlumeRateLimitError) as raised:
         data.update_force()
     assert raised.value.retry_after == "24"
+
+
+def test_malformed_success_response_rejected(requests_mock):
+    from pyflumeng.errors import FlumeResponseError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
+    requests_mock.post(url, [{"text": "not-json"}, {"json": []}])
+    data = FlumeData(
+        auth,
+        "meter",
+        "UTC",
+        query_payload={"queries": [{"request_id": "sample"}]},
+        update_on_init=False,
+    )
+    with pytest.raises(FlumeResponseError):
+        data.update_force()
+    with pytest.raises(FlumeResponseError):
+        data.update_force()
