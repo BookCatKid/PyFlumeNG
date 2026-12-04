@@ -168,12 +168,18 @@ def test_concurrent_401_reuses_single_rotated_refresh_token(requests_mock):
 
 
 def test_unauthorized_upload_is_not_resent(requests_mock):
-    """A 401 must not send a data or multipart upload a second time."""
+    """A 401 refreshes credentials but never resends the upload body."""
     from io import BytesIO
 
     import pytest
 
+    from pyflumeng.constants import URL_OAUTH_TOKEN
     from pyflumeng.errors import FlumeHTTPError
+
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
+    )
 
     for body in (BytesIO(b"payload"), b"payload"):
         auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
@@ -187,6 +193,7 @@ def test_unauthorized_upload_is_not_resent(requests_mock):
                 "POST", "/upload", data=body
             )
         assert session.request.call_count == 1
+        assert auth.token["refresh_token"] == "rotated"
 
     auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     session = Session()
@@ -199,13 +206,20 @@ def test_unauthorized_upload_is_not_resent(requests_mock):
             "POST", "/upload", files={"attachment": BytesIO(b"payload")}
         )
     assert session.request.call_count == 1
+    assert auth.token["refresh_token"] == "rotated"
 
 
-def test_non_replayable_stream_is_not_retried():
+def test_non_replayable_stream_is_not_retried(requests_mock):
     """An exhausted one-shot body must not be silently resent empty."""
     import pytest
 
+    from pyflumeng.constants import URL_OAUTH_TOKEN
     from pyflumeng.errors import FlumeHTTPError
+
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
+    )
 
     auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     session = Session()
@@ -224,3 +238,20 @@ def test_non_replayable_stream_is_not_retried():
             "POST", "/upload", data=iter([b"payload"])
         )
     assert sent == [[b"payload"]]
+
+
+def test_malformed_success_body_is_not_silently_accepted(requests_mock):
+    import pytest
+
+    from pyflumeng.constants import API_BASE_URL
+    from pyflumeng.errors import FlumeResponseError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}"
+    requests_mock.get(url, [{"text": "not-json"}, {"json": []}, {"status_code": 204}])
+    client = FlumeClient(auth)
+    with pytest.raises(FlumeResponseError):
+        client.request("GET", f"/users/{auth.user_id}")
+    with pytest.raises(FlumeResponseError):
+        client.request("GET", f"/users/{auth.user_id}")
+    assert client.request("GET", f"/users/{auth.user_id}") == {}

@@ -21,7 +21,12 @@ from requests import Response, Session
 
 from .auth import FlumeAuth, FlumePortalAuth
 from .constants import API_BASE_URL, PORTAL_API_URL
-from .errors import FlumeCapabilityError, FlumeHTTPError, FlumeRateLimitError
+from .errors import (
+    FlumeCapabilityError,
+    FlumeHTTPError,
+    FlumeRateLimitError,
+    FlumeResponseError,
+)
 from .models import (
     AccuracyResult,
     ApiClient,
@@ -137,8 +142,8 @@ class FlumeClient:
     ) -> JSONDict:
         """Return the complete Flume response envelope.
 
-        A 401 is retried once after refreshing the auth object. All other
-        errors retain the response envelope and are raised as typed errors.
+        A 401 refreshes authentication, then retries if the body can be resent.
+        Other HTTP errors retain their response envelope.
         """
         return self._request(method, path, params, json, data, **kwargs)[0]
 
@@ -179,16 +184,20 @@ class FlumeClient:
                 self.rate_limit.update_from_headers(response.headers)
             try:
                 envelope = response.json()
-            except ValueError:
+            except ValueError as exc:
+                if 200 <= response.status_code < 300 and response.status_code != 204:
+                    raise FlumeResponseError(
+                        "Flume returned a non-JSON response"
+                    ) from exc
                 envelope = {}
             if response.status_code == 401 and not retried:
+                with self.auth._refresh_lock:
+                    if self.auth.token is sent_token:
+                        self.auth.refresh()
                 if data is not None or kwargs.get("files") is not None:
                     raise FlumeHTTPError(
                         "Cannot replay the request body", response, envelope
                     )
-                with self.auth._refresh_lock:
-                    if self.auth.token is sent_token:
-                        self.auth.refresh()
                 retried = True
                 continue
             if response.status_code == 429:
@@ -197,6 +206,8 @@ class FlumeClient:
                 )
             if response.status_code < 200 or response.status_code >= 300:
                 raise FlumeHTTPError("Flume API request failed", response, envelope)
+            if not isinstance(envelope, dict):
+                raise FlumeResponseError("Flume returned a non-object response")
             return envelope, response
 
     @overload
