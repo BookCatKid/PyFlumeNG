@@ -257,3 +257,33 @@ def test_non_authentication_token_error_remains_response_error(requests_mock, po
     with pytest.raises(FlumeResponseError) as error:
         auth.refresh_token()
     assert not isinstance(error.value, FlumeAuthError)
+
+
+def test_portal_access_only_session_renews_from_credentials(requests_mock):
+    """An expiring access-only Portal session can obtain a fresh token."""
+    access_only = {k: v for k, v in CONST_FLUME_TOKEN.items() if k != "refresh_token"}
+    full = dict(CONST_FLUME_TOKEN, refresh_token="recovered")
+    auth = FlumePortalAuth("user", "password", flume_token=access_only)
+    assert auth._decoded_token is not None
+    auth._decoded_token["exp"] = 0
+    requests_mock.get(PORTAL_API_URL + "/account/login", text="<form />")
+
+    def authorize(request, context):
+        state = parse_qs(request.text)["state"][0]
+        context.status_code = 302
+        context.headers["Location"] = (
+            f"{PORTAL_REDIRECT_URI}?code=login-code&state={state}"
+        )
+        return ""
+
+    requests_mock.post(PORTAL_OAUTH_AUTHORIZE_URL, text=authorize)
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [full]})
+
+    auth.ensure_valid()
+
+    assert auth.token == full
+    assert [request.method for request in requests_mock.request_history] == [
+        "GET",
+        "POST",
+        "POST",
+    ]

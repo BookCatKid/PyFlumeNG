@@ -351,8 +351,11 @@ class FlumePortalAuth:  # noqa: WPS214
     def refresh_token(self) -> None:
         """Refresh the portal token using its form-encoded refresh flow."""
         with self._refresh_lock:
-            if self._token is None or "refresh_token" not in self._token:
+            if self._token is None:
                 raise FlumeResponseError("Flume portal session is not authenticated.")
+            if not self._token.get("refresh_token"):
+                self.retrieve_token()
+                return
             response = self._http_session.post(
                 PORTAL_OAUTH_TOKEN_URL,
                 data=(
