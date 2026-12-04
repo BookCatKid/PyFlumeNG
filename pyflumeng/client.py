@@ -176,12 +176,8 @@ class FlumeClient:
                 self.rate_limit.update_from_headers(response.headers)
             try:
                 envelope = response.json()
-            except ValueError as exc:
+            except ValueError:
                 envelope = {}
-                if response.status_code < 200 or response.status_code >= 300:
-                    raise FlumeHTTPError(
-                        "Flume returned a non-JSON error", response
-                    ) from exc
             if response.status_code == 401 and not retried:
                 self.auth.refresh()
                 retried = True

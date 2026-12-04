@@ -55,3 +55,50 @@ def test_retry_after_clears_on_subsequent_response():
     state.update_from_headers({"X-RateLimit-Remaining": "75"})
     assert state.remaining == 75
     assert state.retry_after is None
+
+
+def test_non_json_401_refreshes_and_retries(requests_mock):
+    """An expired token response should refresh even when the body is HTML."""
+    from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    url = f"{API_BASE_URL}/users/{auth.user_id}"
+    requests_mock.get(
+        url,
+        [
+            {"status_code": 401, "text": "<html>expired</html>"},
+            {"json": {"success": True, "data": [{"id": auth.user_id}]}},
+        ],
+    )
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [dict(CONST_FLUME_TOKEN)]})
+
+    result = FlumeClient(auth).request("GET", f"/users/{auth.user_id}")
+
+    assert result["success"] is True
+    assert requests_mock.call_count == 3
+    assert [request.method for request in requests_mock.request_history] == [
+        "GET",
+        "POST",
+        "GET",
+    ]
+
+
+def test_non_json_429_preserves_rate_limit_error(requests_mock):
+    """Rate-limit errors do not depend on a JSON response envelope."""
+    import pytest
+
+    from pyflumeng.constants import API_BASE_URL
+    from pyflumeng.errors import FlumeRateLimitError
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    requests_mock.get(
+        f"{API_BASE_URL}/users/{auth.user_id}",
+        status_code=429,
+        text="Too Many Requests",
+        headers={"Retry-After": "19"},
+    )
+    with pytest.raises(FlumeRateLimitError) as error:
+        FlumeClient(auth).get_user()
+
+    assert error.value.status_code == 429
+    assert error.value.retry_after == "19"
