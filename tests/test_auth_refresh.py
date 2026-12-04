@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Event
+from threading import Barrier, Event
 from urllib.parse import parse_qs
 
 import jwt
@@ -353,3 +353,176 @@ def test_invalid_grant_in_message_overrides_unrelated_error(requests_mock):
     )
     with pytest.raises(FlumeAuthError):
         auth.refresh_token()
+
+
+def test_personal_token_change_callback_on_login_and_refresh(requests_mock):
+    """Notify about newly obtained tokens, including initial password login."""
+    retrieved = dict(CONST_FLUME_TOKEN, refresh_token="retrieved")
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    changes = []
+
+    def reply(request, context):
+        grant = request.json()["grant_type"]
+        if grant == "password":
+            return {"data": [retrieved]}
+        assert grant == "refresh_token"
+        return {"data": [rotated]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
+    auth = FlumeAuth(
+        "user", "password", "client", "secret", on_token_change=changes.append
+    )
+    assert changes == [retrieved]
+
+    auth.refresh_token()
+    assert changes == [retrieved, rotated]
+    auth.refresh_token()
+    assert changes == [retrieved, rotated]
+
+
+def test_personal_token_change_callback_ignores_restored_token(requests_mock):
+    """Loading an existing token does not trigger a persistence callback."""
+    changes = []
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    assert changes == []
+
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [rotated]})
+    auth.refresh_token()
+    assert changes == [rotated]
+
+
+def test_personal_token_change_callback_on_concurrent_validation(requests_mock):
+    """Concurrent token checks notify exactly once for a single refresh."""
+    changes = []
+    token = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    workers_ready = Barrier(2)
+    refresh_started = Event()
+    release_refresh = Event()
+
+    def reply(request, context):
+        refresh_started.set()
+        assert release_refresh.wait(5)
+        return {"data": [token]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    assert auth._decoded_token is not None
+    auth._decoded_token["exp"] = 0
+
+    def validate():
+        workers_ready.wait(timeout=5)
+        auth.ensure_valid()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(validate) for _ in range(2)]
+        try:
+            assert refresh_started.wait(5)
+        finally:
+            release_refresh.set()
+        for future in futures:
+            future.result(timeout=5)
+
+    assert requests_mock.call_count == 1
+    assert changes == [token]
+
+
+def test_personal_token_change_callback_retries_failed_persistence(requests_mock):
+    """Retry persisting the rotated token before another network request."""
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [rotated]})
+    attempts = []
+
+    def persist(token):
+        attempts.append(token)
+        if len(attempts) == 1:
+            raise OSError("Cannot write token")
+
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=persist,
+    )
+    with pytest.raises(OSError, match="Cannot write token"):
+        auth.refresh_token()
+
+    assert auth.token == rotated
+    assert len(requests_mock.request_history) == 1
+
+    auth.ensure_valid()
+    auth.ensure_valid()
+
+    assert attempts == [rotated, rotated]
+    assert len(requests_mock.request_history) == 1
+
+
+def test_personal_token_change_callback_fallback_notifies_once(requests_mock):
+    """Fallback password login reports the final token only once."""
+    recovered = dict(CONST_FLUME_TOKEN, refresh_token="recovered")
+    changes = []
+
+    def reply(request, context):
+        grant = request.json()["grant_type"]
+        if grant == "refresh_token":
+            return {"data": [{"access_token": "malformed-jwt", "refresh_token": "bad"}]}
+        assert grant == "password"
+        return {"data": [recovered]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    auth.refresh_token()
+
+    assert auth.token == recovered
+    assert changes == [recovered]
+    assert len(requests_mock.request_history) == 2
+
+
+def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock):
+    """An invalid refresh followed by an unchanged password token needs no save."""
+    changes = []
+
+    def reply(request, context):
+        grant = request.json()["grant_type"]
+        if grant == "refresh_token":
+            return {"data": [{"access_token": "malformed-jwt", "refresh_token": "bad"}]}
+        assert grant == "password"
+        return {"data": [dict(CONST_FLUME_TOKEN)]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    auth.refresh_token()
+
+    assert auth.token == CONST_FLUME_TOKEN
+    assert changes == []
+    assert requests_mock.call_count == 2

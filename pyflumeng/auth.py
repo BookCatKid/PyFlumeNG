@@ -4,7 +4,17 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 from threading import RLock
-from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    FrozenSet,
+    Mapping,
+    Optional,
+    Tuple,
+    cast,
+)
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -82,6 +92,7 @@ class FlumeAuth:  # noqa: WPS214
         flume_token: Optional[Mapping[str, Any]] = None,
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
+        on_token_change: Optional[Callable[[FlumeToken], None]] = None,
     ) -> None:
         """
 
@@ -95,6 +106,7 @@ class FlumeAuth:  # noqa: WPS214
             flume_token: Pass flume token to variable.
             http_session: Requests Session()
             timeout: Requests timeout for throttling.
+            on_token_change: Called with newly obtained Personal API tokens.
 
         """
 
@@ -111,6 +123,8 @@ class FlumeAuth:  # noqa: WPS214
             self._http_session = http_session
 
         self._timeout: float = timeout
+        self._on_token_change = on_token_change
+        self._pending_token_change: Optional[FlumeToken] = None
         self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
@@ -135,6 +149,7 @@ class FlumeAuth:  # noqa: WPS214
     def refresh_token(self) -> None:
         """Refresh authorization token for session."""
         with self._refresh_lock:
+            self._notify_token_change()
             if self._token is None or "refresh_token" not in self._token:
                 self.retrieve_token()
                 return
@@ -145,7 +160,7 @@ class FlumeAuth:  # noqa: WPS214
                 "client_secret": self._creds["client_secret"],
             }
 
-            self._load_token(self._request_token(payload))
+            self._receive_token(payload)
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -154,14 +169,37 @@ class FlumeAuth:  # noqa: WPS214
     def ensure_valid(self) -> None:
         """Refresh when the personal token approaches expiry."""
         with self._refresh_lock:
+            self._notify_token_change()
             self._verify_token()
 
     def retrieve_token(self) -> None:
         """Return authorization token for session."""
 
         with self._refresh_lock:
+            self._notify_token_change()
             payload = dict({"grant_type": "password"}, **self._creds)
-            self._load_token(self._request_token(payload))
+            self._receive_token(payload)
+
+    def _receive_token(self, payload: Mapping[str, str]) -> None:
+        """Load and report a changed token obtained from the OAuth endpoint."""
+        previous = self._token
+        received = self._request_token(payload)
+        self._load_token(received)
+        if (
+            self._token == received
+            and self._token != previous
+            and self._on_token_change is not None
+        ):
+            self._pending_token_change = received.copy()
+        self._notify_token_change()
+
+    def _notify_token_change(self) -> None:
+        """Retry a pending persistence callback until it succeeds."""
+        pending = self._pending_token_change
+        if pending is not None and self._on_token_change is not None:
+            self._on_token_change(pending.copy())
+            if self._pending_token_change == pending:
+                self._pending_token_change = None
 
     def _load_token(self, token: Optional[Mapping[str, Any]]) -> None:
         """
@@ -176,25 +214,19 @@ class FlumeAuth:  # noqa: WPS214
             return
 
         jwt_options: Options = {"verify_signature": False}
-        self._token = _validated_token(token)
+        validated = _validated_token(token)
         try:
-            self._decoded_token = jwt.decode(
-                self._token["access_token"],
-                options=jwt_options,
-            )
-        except jwt.exceptions.DecodeError:
+            decoded = jwt.decode(validated["access_token"], options=jwt_options)
+        except (jwt.exceptions.DecodeError, TypeError):
             LOGGER.debug("Poorly formatted Access Token, fetching token using _creds")
             self.retrieve_token()
-        except TypeError:
-            LOGGER.debug("Token TypeError, fetching token using _creds")
-            self.retrieve_token()
+            return
 
-        if self._decoded_token is None:
-            raise FlumeResponseError("Flume token could not be decoded.")
-        self.user_id = self._decoded_token["user_id"]
-
+        self._token = validated
+        self._decoded_token = decoded
+        self.user_id = decoded["user_id"]
         self.authorization_header = {
-            "authorization": "Bearer {0}".format(self._token.get("access_token")),
+            "authorization": "Bearer {0}".format(validated["access_token"]),
         }
 
     def _request_token(self, payload: Mapping[str, str]) -> FlumeToken:
