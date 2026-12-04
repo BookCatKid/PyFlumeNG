@@ -25,7 +25,7 @@ from pyflumeng.constants import (
     PORTAL_REDIRECT_URI,
     URL_OAUTH_TOKEN,
 )
-from pyflumeng.errors import FlumeResponseError
+from pyflumeng.errors import FlumeAuthError, FlumeResponseError
 
 from .constants import CONST_FLUME_TOKEN
 
@@ -217,3 +217,43 @@ def test_legacy_requests_refresh_expired_tokens(requests_mock, operation):
     assert refresh_request.json()["grant_type"] == "refresh_token"
     assert api_request.method == method
     assert api_request.headers["authorization"] == f"Bearer {fresh_access}"
+
+
+@pytest.mark.parametrize("portal", [False, True])
+@pytest.mark.parametrize(
+    "error_body", [{"message": "Invalid Grant"}, {"error": "invalid_grant"}]
+)
+def test_invalid_refresh_token_requires_reauthentication(
+    requests_mock, portal, error_body
+):
+    """An invalid refresh grant is an auth failure, including Flume's envelope."""
+    auth = (
+        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        if portal
+        else personal_auth()
+    )
+    token_url = PORTAL_OAUTH_TOKEN_URL if portal else URL_OAUTH_TOKEN
+    requests_mock.post(
+        token_url, status_code=400, json={"success": False, **error_body}
+    )
+
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()
+
+
+@pytest.mark.parametrize("portal", [False, True])
+def test_non_authentication_token_error_remains_response_error(requests_mock, portal):
+    """Unrelated bad token responses should not trigger reauthentication."""
+    auth = (
+        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        if portal
+        else personal_auth()
+    )
+    token_url = PORTAL_OAUTH_TOKEN_URL if portal else URL_OAUTH_TOKEN
+    requests_mock.post(
+        token_url, status_code=400, json={"message": "Request is malformed"}
+    )
+
+    with pytest.raises(FlumeResponseError) as error:
+        auth.refresh_token()
+    assert not isinstance(error.value, FlumeAuthError)

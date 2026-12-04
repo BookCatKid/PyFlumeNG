@@ -48,8 +48,11 @@ def _check_auth_response(
         except ValueError:
             body = None
         if isinstance(body, dict):
-            error = body.get("error")
-            if isinstance(error, str) and error in _OAUTH_CREDENTIAL_ERRORS:
+            error = body.get("error") or body.get("message")
+            if (
+                isinstance(error, str)
+                and error.lower().replace(" ", "_") in _OAUTH_CREDENTIAL_ERRORS
+            ):
                 raise FlumeAuthError(message)
     raise FlumeResponseError("{0} (HTTP {1})".format(message, status))
 
