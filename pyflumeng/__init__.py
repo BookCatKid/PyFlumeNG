@@ -59,6 +59,7 @@ from .models import (  # noqa: WPS300, F401
     UsageAlertSchedule,
     UsageBreakdown,
     UsageBreakdownCategory,
+    UsageSample,
     User,
     UserPlan,
 )
@@ -108,6 +109,7 @@ __all__ = [
     "UsageAlertSchedule",
     "UsageBreakdown",
     "UsageBreakdownCategory",
+    "UsageSample",
     "UserPlan",
     "Budget",
     "Subscription",

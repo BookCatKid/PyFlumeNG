@@ -601,6 +601,17 @@ class QueryResult(FlumeModel):
     """Query result whose keys are the caller-supplied request IDs."""
 
 
+class UsageSample(FlumeModel):
+    """One bucketed device-usage sample, with optional appliance breakdown."""
+
+    datetime: Optional[str]
+    value: Optional[float]
+    types: Optional[Dict[str, float]]
+    predicted: Optional[bool]
+
+    defaults = {"datetime": None, "value": None, "types": None, "predicted": None}
+
+
 class CurrentFlow(FlumeModel):
     """Current flow-rate reading."""
 

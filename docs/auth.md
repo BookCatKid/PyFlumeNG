@@ -66,8 +66,13 @@ not need a second Personal API token just to read notifications, devices, or
 other ordinary resources.
 
 The auth object refreshes expiring tokens automatically when used through
-`FlumeClient`. Its `RateLimitState` starts with the Personal API baseline of 120
-requests and is updated from Flume's rate-limit response headers when present.
+`FlumeClient`. Pass `on_token_change=save_token` to `PersonalAuth` to receive
+new OAuth token pairs after login or refresh. The callback is synchronous and
+runs before the auth call returns, so applications can persist rotated tokens.
+It should save the token and return without invoking further auth methods.
+Restoring an existing token through `flume_token` does not invoke the callback.
+Its `RateLimitState` starts with the Personal API baseline of 120 requests and
+is updated from Flume's rate-limit response headers when present.
 
 ## Customer portal
 
@@ -119,7 +124,9 @@ pollers should leave headroom and honor any server-provided `Retry-After` value.
 
 Portal tokens refresh five minutes before expiry, matching the web
 application's refresh window. Call `auth.logout()` to revoke the refresh token
-through `/oauth/logout` and clear the local token state.
+through `/oauth/logout` and then clear local authentication. A failed revocation
+preserves the token for retry; without a refresh token, logout only clears the
+local authentication state.
 
 Portal auth is required for operations that Flume rejects when performed with
 a normal Personal API token. Usage-alert rule writes are the clearest example:

@@ -55,6 +55,7 @@ from .models import (
     UsageAlertRule,
     UsageBreakdown,
     UsageBreakdownCategory,
+    UsageSample,
     User,
 )
 from .semantics import (
@@ -142,9 +143,21 @@ class FlumeClient:
     ) -> JSONDict:
         """Return the complete Flume response envelope.
 
-        A 401 is retried once after refreshing the auth object. All other
-        errors retain the response envelope and are raised as typed errors.
+        A 401 refreshes authentication, then retries if the body can be resent.
+        Other HTTP errors retain their response envelope.
         """
+        return self._request(method, path, params, json, data, **kwargs)[0]
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[RequestParams] = None,
+        json: Optional[JSONValue] = None,
+        data: Any = None,
+        **kwargs: Any,
+    ) -> Tuple[JSONDict, Response]:
+        """Execute the request and preserve its response alongside the envelope."""
         url = (
             path
             if path.startswith("http")
@@ -154,10 +167,13 @@ class FlumeClient:
         request_timeout = kwargs.pop("timeout", self.timeout)
         while True:
             self.auth.ensure_valid()
+            with self.auth._refresh_lock:
+                sent_token = self.auth.token
+                request_headers = self.auth.authorization_header
             response = self._http_session.request(
                 method.upper(),
                 url,
-                headers=self.auth.authorization_header,
+                headers=request_headers,
                 params=cast(Any, params),
                 json=json,
                 data=data,
@@ -181,7 +197,13 @@ class FlumeClient:
                 decoded = {}
             envelope = decoded
             if response.status_code == 401 and not retried:
-                self.auth.refresh()
+                with self.auth._refresh_lock:
+                    if self.auth.token is sent_token:
+                        self.auth.refresh()
+                if data is not None or kwargs.get("files") is not None:
+                    raise FlumeHTTPError(
+                        "Cannot replay the request body", response, envelope
+                    )
                 retried = True
                 continue
             if response.status_code == 429:
@@ -194,7 +216,7 @@ class FlumeClient:
                 raise FlumeHTTPError(
                     "Flume API returned an unsuccessful response", response, envelope
                 )
-            return envelope
+            return envelope, response
 
     @overload
     def data(
@@ -395,6 +417,45 @@ class FlumeClient:
                 QueryResult,
                 json=payload,
             ),
+        )
+
+    def get_usage_history(
+        self,
+        device_id: ResourceId,
+        since_datetime: str,
+        until_datetime: str,
+        bucket: str,
+        *,
+        group_multiplier: int = 1,
+        operation: Optional[str] = None,
+        units: str = "GALLONS",
+        sort_direction: str = "ASC",
+        types: Optional[Union[str, Sequence[str]]] = None,
+    ) -> List[UsageSample]:
+        """Query bucketed water usage and optional appliance breakdowns."""
+        query: JSONDict = {
+            "request_id": "usage_history",
+            "since_datetime": since_datetime,
+            "until_datetime": until_datetime,
+            "bucket": bucket.upper(),
+            "group_multiplier": group_multiplier,
+            "units": units.upper(),
+            "sort_direction": sort_direction.upper(),
+        }
+        if operation is not None:
+            query["operation"] = operation.upper()
+        if types is not None:
+            filters = (types,) if isinstance(types, str) else types
+            query["types"] = [item.upper() for item in filters]
+        samples = [
+            UsageSample(sample)
+            for result in self.query(device_id, {"queries": [query]})
+            for sample in result.get("usage_history", [])
+        ]
+        return sorted(
+            samples,
+            key=lambda sample: sample.datetime or "",
+            reverse=sort_direction.upper() == "DESC",
         )
 
     def portal_query(
@@ -2029,6 +2090,4 @@ class FlumeClient:
 
     def raw_response(self, method: str, path: str, **kwargs: Any) -> Response:
         """Call an endpoint and return the underlying Requests response."""
-        self.request(method, path, **kwargs)
-        assert self.last_response is not None
-        return self.last_response
+        return self._request(method, path, **kwargs)[1]

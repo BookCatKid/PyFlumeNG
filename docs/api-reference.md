@@ -9,7 +9,7 @@ Run `python scripts/generate_api_reference.py` after changing public APIs, or us
 
 Interact with API Authentication.
 
-- `FlumeAuth(username: str, password: str, client_id: str, client_secret: str, flume_token: Optional[Mapping[str, Any]] = None, http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT) -> None`
+- `FlumeAuth(username: str, password: str, client_id: str, client_secret: str, flume_token: Optional[Mapping[str, Any]] = None, http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT, on_token_change: Optional[Callable[[FlumeToken], None]] = None) -> None`
   Initialize the data object.
 - `token: Optional[FlumeToken]` (property)
       Return authorization token for session.
@@ -18,7 +18,7 @@ Interact with API Authentication.
 - `refresh() -> None`
   Refresh through the common PyFlumeNG auth interface.
 - `ensure_valid() -> None`
-  Refresh when the token expires within twelve hours.
+  Refresh when the personal token approaches expiry.
 - `retrieve_token() -> None`
   Return authorization token for session.
 
@@ -39,7 +39,7 @@ Authenticate using the customer portal OAuth authorization-code flow.
 - `ensure_valid() -> None`
   Refresh when the portal token approaches expiry.
 - `logout() -> JSONDict`
-  Revoke the portal refresh token and clear local authentication state.
+  Revoke any portal refresh token and clear local authentication state.
 
 ### `FlumeClient`
 
@@ -66,6 +66,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_portal_device(device_id: ResourceId, **params: JSONValue) -> Optional[Device]`
   Fetch one device using the user-scoped route with portal auth data.
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
+- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: str, bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
+  Query bucketed water usage and optional appliance breakdowns.
 - `portal_query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Run a portal query, splitting requests at the portal's ten-query limit.
 - `get_current_flow(device_id: ResourceId) -> Optional[CurrentFlow]`
@@ -675,6 +677,17 @@ Portal-style AVG re-query details for a usage-alert notification.
 Query result whose keys are the caller-supplied request IDs.
 
 Flume does not publish a stable field schema for this resource. The model intentionally remains open and preserves every key returned by the API.
+
+### `UsageSample`
+
+One bucketed device-usage sample, with optional appliance breakdown.
+
+| Field | Type |
+| --- | --- |
+| `datetime` | `Optional[str]` |
+| `value` | `Optional[float]` |
+| `types` | `Optional[Dict[str, float]]` |
+| `predicted` | `Optional[bool]` |
 
 ### `CurrentFlow`
 

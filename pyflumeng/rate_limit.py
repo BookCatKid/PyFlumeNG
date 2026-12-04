@@ -37,9 +37,7 @@ class RateLimitState:
                 continue
             setattr(self, key, value)
 
-        retry_after = headers.get("Retry-After")
-        if retry_after is not None:
-            self.retry_after = retry_after
+        self.retry_after = headers.get("Retry-After")
 
     def to_dict(self) -> Dict[str, Optional[Union[int, str]]]:
         """Return serializable rate-limit state."""

@@ -52,6 +52,37 @@ integrations, meter accuracy, purchase options, and location span types. The
 library keeps these as named typed methods and lets Flume report when a device
 does not support one of them.
 
+### Usage history and appliance samples
+
+`get_usage_history()` uses Flume's documented device query endpoint to return
+typed time-series samples without hand-building the request payload:
+
+```python
+samples = client.get_usage_history(
+    device_id,
+    "2026-12-01 00:00:00",
+    "2026-12-02 00:00:00",
+    "MIN",
+    group_multiplier=30,
+    types=("ALL", "IRRIGATION"),
+)
+
+for sample in samples:
+    print(sample.datetime, sample.value, sample.types)
+```
+
+`bucket` accepts `MIN`, `HR`, `DAY`, `MON`, or `YR`.
+`group_multiplier` combines adjacent buckets; `sort_direction` controls
+ordering. `operation` can request an aggregate such as `SUM` or `AVG`;
+aggregate samples have a value but no timestamp. Date strings represent the
+device's local time, without a UTC offset.
+
+Appliance classification requires an installation supported by Flume and
+typically becomes available only for completed days. When you omit `ALL` from
+the appliance types, a sample may have no overall `value`. See
+[Flume's query guide](https://flumetech.readme.io/docs/querying-samples) and
+[appliance filters](https://flumetech.readme.io/docs/querying-by-appliance).
+
 ### Usage spans
 
 The portal span endpoint requires a time window, units, and a comma-separated

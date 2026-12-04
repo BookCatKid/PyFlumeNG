@@ -3,7 +3,18 @@
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, cast
+from threading import RLock
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    FrozenSet,
+    Mapping,
+    Optional,
+    Tuple,
+    cast,
+)
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -47,9 +58,13 @@ def _check_auth_response(
         except ValueError:
             body = None
         if isinstance(body, dict):
-            error = body.get("error")
-            if isinstance(error, str) and error in _OAUTH_CREDENTIAL_ERRORS:
-                raise FlumeAuthError(message)
+            for field in ("error", "message"):
+                error = body.get(field)
+                if (
+                    isinstance(error, str)
+                    and error.lower().replace(" ", "_") in _OAUTH_CREDENTIAL_ERRORS
+                ):
+                    raise FlumeAuthError(message)
     raise FlumeResponseError("{0} (HTTP {1})".format(message, status))
 
 
@@ -77,6 +92,7 @@ class FlumeAuth:  # noqa: WPS214
         flume_token: Optional[Mapping[str, Any]] = None,
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
+        on_token_change: Optional[Callable[[FlumeToken], None]] = None,
     ) -> None:
         """
 
@@ -90,6 +106,7 @@ class FlumeAuth:  # noqa: WPS214
             flume_token: Pass flume token to variable.
             http_session: Requests Session()
             timeout: Requests timeout for throttling.
+            on_token_change: Called with newly obtained Personal API tokens.
 
         """
 
@@ -106,6 +123,9 @@ class FlumeAuth:  # noqa: WPS214
             self._http_session = http_session
 
         self._timeout: float = timeout
+        self._on_token_change = on_token_change
+        self._pending_token_change: Optional[FlumeToken] = None
+        self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
         self.user_id: Optional[ResourceId] = None
@@ -128,31 +148,58 @@ class FlumeAuth:  # noqa: WPS214
 
     def refresh_token(self) -> None:
         """Refresh authorization token for session."""
-        if self._token is None or "refresh_token" not in self._token:
-            self.retrieve_token()
-            return
-        payload = {
-            "grant_type": "refresh_token",
-            "refresh_token": self._token["refresh_token"],
-            "client_id": self._creds["client_id"],
-            "client_secret": self._creds["client_secret"],
-        }
+        with self._refresh_lock:
+            self._notify_token_change()
+            if self._token is None or "refresh_token" not in self._token:
+                self.retrieve_token()
+                return
+            payload = {
+                "grant_type": "refresh_token",
+                "refresh_token": self._token["refresh_token"],
+                "client_id": self._creds["client_id"],
+                "client_secret": self._creds["client_secret"],
+            }
 
-        self._load_token(self._request_token(payload))
+            self._receive_token(payload)
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
         self.refresh_token()
 
     def ensure_valid(self) -> None:
-        """Refresh when the token expires within twelve hours."""
-        self._verify_token()
+        """Refresh when the personal token approaches expiry."""
+        with self._refresh_lock:
+            self._notify_token_change()
+            self._verify_token()
 
     def retrieve_token(self) -> None:
         """Return authorization token for session."""
 
-        payload = dict({"grant_type": "password"}, **self._creds)
-        self._load_token(self._request_token(payload))
+        with self._refresh_lock:
+            self._notify_token_change()
+            payload = dict({"grant_type": "password"}, **self._creds)
+            self._receive_token(payload)
+
+    def _receive_token(self, payload: Mapping[str, str]) -> None:
+        """Load and report a changed token obtained from the OAuth endpoint."""
+        previous = self._token
+        received = self._request_token(payload)
+        self._load_token(received)
+        if (
+            self._token == received
+            and self._token != previous
+            and self._on_token_change is not None
+        ):
+            self._pending_token_change = received.copy()
+        self._notify_token_change()
+
+    def _notify_token_change(self) -> None:
+        """Retry a pending persistence callback until it succeeds."""
+        pending = self._pending_token_change
+        if pending is not None and self._on_token_change is not None:
+            self._on_token_change(pending.copy())
+            if self._pending_token_change == pending:
+                self._pending_token_change = None
 
     def _load_token(self, token: Optional[Mapping[str, Any]]) -> None:
         """
@@ -167,25 +214,19 @@ class FlumeAuth:  # noqa: WPS214
             return
 
         jwt_options: Options = {"verify_signature": False}
-        self._token = _validated_token(token)
+        validated = _validated_token(token)
         try:
-            self._decoded_token = jwt.decode(
-                self._token["access_token"],
-                options=jwt_options,
-            )
-        except jwt.exceptions.DecodeError:
+            decoded = jwt.decode(validated["access_token"], options=jwt_options)
+        except (jwt.exceptions.DecodeError, TypeError):
             LOGGER.debug("Poorly formatted Access Token, fetching token using _creds")
             self.retrieve_token()
-        except TypeError:
-            LOGGER.debug("Token TypeError, fetching token using _creds")
-            self.retrieve_token()
+            return
 
-        if self._decoded_token is None:
-            raise FlumeResponseError("Flume token could not be decoded.")
-        self.user_id = self._decoded_token["user_id"]
-
+        self._token = validated
+        self._decoded_token = decoded
+        self.user_id = decoded["user_id"]
         self.authorization_header = {
-            "authorization": "Bearer {0}".format(self._token.get("access_token")),
+            "authorization": "Bearer {0}".format(validated["access_token"]),
         }
 
     def _request_token(self, payload: Mapping[str, str]) -> FlumeToken:
@@ -219,7 +260,7 @@ class FlumeAuth:  # noqa: WPS214
         return _validated_token(token_data)
 
     def _verify_token(self) -> None:
-        """Check to see if token is expiring in 12 hours."""
+        """Refresh when the token expires within two minutes."""
         if self._decoded_token is None:
             self.retrieve_token()
         if self._decoded_token is None:
@@ -227,9 +268,7 @@ class FlumeAuth:  # noqa: WPS214
         token_expiration = datetime.fromtimestamp(
             self._decoded_token["exp"], tz=timezone.utc
         )
-        time_difference = datetime.now(timezone.utc) + timedelta(
-            hours=12
-        )  # noqa: WPS432
+        time_difference = datetime.now(timezone.utc) + timedelta(minutes=2)
         LOGGER.debug("Token expiration time: %s", token_expiration)  # noqa: WPS323
         LOGGER.debug("Token comparison time: %s", time_difference)  # noqa: WPS323
 
@@ -261,6 +300,7 @@ class FlumePortalAuth:  # noqa: WPS214
         self._username: str = username
         self._password: str = password
         self._timeout: float = timeout
+        self._refresh_lock = RLock()
         self._http_session: Session = http_session or Session()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
@@ -281,81 +321,89 @@ class FlumePortalAuth:  # noqa: WPS214
 
     def retrieve_token(self) -> None:
         """Authenticate through the portal and exchange the authorization code."""
-        state = uuid4().hex
-        response = self._http_session.get(
-            PORTAL_API_URL + "/account/login",
-            params={
-                "client_id": PORTAL_CLIENT_ID,
-                "redirect_uri": PORTAL_REDIRECT_URI,
-                "state": state,
-                "response_type": "code",
-            },
-            timeout=self._timeout,
-        )
-        _check_auth_response(response, "Can't open portal login")
-        response = self._http_session.post(
-            PORTAL_OAUTH_AUTHORIZE_URL,
-            data={
-                "username": self._username,
-                "password": self._password,
-                "response_type": "code",
-                "client_id": PORTAL_CLIENT_ID,
-                "redirect_uri": PORTAL_REDIRECT_URI,
-                "state": state,
-            },
-            allow_redirects=False,
-            timeout=self._timeout,
-        )
-
-        _check_auth_response(
-            response, "Can't authorize portal user", (301, 302, 303, 307, 308)
-        )
-
-        location = response.headers.get("Location")
-        params = parse_qs(urlparse(location or "").query)
-        code = params.get("code", [None])[0]
-        returned_state = params.get("state", [None])[0]
-        error = params.get("error", [None])[0]
-        if returned_state != state:
-            raise FlumeResponseError("Portal authorization returned an invalid state.")
-        if error in _OAUTH_CREDENTIAL_ERRORS:
-            raise FlumeAuthError("Portal authorization rejected credentials.")
-        if error:
-            raise FlumeResponseError("Portal authorization failed.")
-        if code is None:
-            raise FlumeResponseError(
-                "Portal authorization did not return a valid code.",
-            )
-
-        self._load_token(
-            self._request_portal_token(
-                {
+        with self._refresh_lock:
+            state = uuid4().hex
+            response = self._http_session.get(
+                PORTAL_API_URL + "/account/login",
+                params={
                     "client_id": PORTAL_CLIENT_ID,
-                    "code": code,
-                    "grant_type": "authorization_code",
                     "redirect_uri": PORTAL_REDIRECT_URI,
-                }
+                    "state": state,
+                    "response_type": "code",
+                },
+                timeout=self._timeout,
             )
-        )
+            _check_auth_response(response, "Can't open portal login")
+            response = self._http_session.post(
+                PORTAL_OAUTH_AUTHORIZE_URL,
+                data={
+                    "username": self._username,
+                    "password": self._password,
+                    "response_type": "code",
+                    "client_id": PORTAL_CLIENT_ID,
+                    "redirect_uri": PORTAL_REDIRECT_URI,
+                    "state": state,
+                },
+                allow_redirects=False,
+                timeout=self._timeout,
+            )
+
+            _check_auth_response(
+                response, "Can't authorize portal user", (301, 302, 303, 307, 308)
+            )
+
+            location = response.headers.get("Location")
+            params = parse_qs(urlparse(location or "").query)
+            code = params.get("code", [None])[0]
+            returned_state = params.get("state", [None])[0]
+            error = params.get("error", [None])[0]
+            if returned_state != state:
+                raise FlumeResponseError(
+                    "Portal authorization returned an invalid state."
+                )
+            if error in _OAUTH_CREDENTIAL_ERRORS:
+                raise FlumeAuthError("Portal authorization rejected credentials.")
+            if error:
+                raise FlumeResponseError("Portal authorization failed.")
+            if code is None:
+                raise FlumeResponseError(
+                    "Portal authorization did not return a valid code.",
+                )
+
+            self._load_token(
+                self._request_portal_token(
+                    {
+                        "client_id": PORTAL_CLIENT_ID,
+                        "code": code,
+                        "grant_type": "authorization_code",
+                        "redirect_uri": PORTAL_REDIRECT_URI,
+                    }
+                )
+            )
 
     def refresh_token(self) -> None:
         """Refresh the portal token using its form-encoded refresh flow."""
-        if self._token is None or "refresh_token" not in self._token:
-            self.retrieve_token()
-            return
-        response = self._http_session.post(
-            PORTAL_OAUTH_TOKEN_URL,
-            data=(
-                "grant_type=refresh_token&client_id={0}&refresh_token={1}".format(
-                    PORTAL_CLIENT_ID,
-                    self._token["refresh_token"],
-                )
-            ),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            timeout=self._timeout,
-        )
-        _check_auth_response(response, "Can't refresh portal token")
-        self._load_token(response.json()["data"][0])
+        with self._refresh_lock:
+            if self._token is None:
+                raise FlumeResponseError("Flume portal session is not authenticated.")
+            if not self._token.get("refresh_token"):
+                self.retrieve_token()
+                return
+            response = self._http_session.post(
+                PORTAL_OAUTH_TOKEN_URL,
+                data=(
+                    "grant_type=refresh_token&client_id={0}&refresh_token={1}".format(
+                        PORTAL_CLIENT_ID,
+                        self._token["refresh_token"],
+                    )
+                ),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=self._timeout,
+            )
+            _check_auth_response(response, "Can't refresh portal token")
+            token = response.json()["data"][0]
+            token.setdefault("refresh_token", self._token["refresh_token"])
+            self._load_token(token)
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -363,31 +411,34 @@ class FlumePortalAuth:  # noqa: WPS214
 
     def ensure_valid(self) -> None:
         """Refresh when the portal token approaches expiry."""
-        self._verify_token()
+        with self._refresh_lock:
+            self._verify_token()
 
     def logout(self) -> JSONDict:
-        """Revoke the portal refresh token and clear local authentication state."""
-        refresh_token = self._token.get("refresh_token") if self._token else None
-        try:
-            if not refresh_token:
-                return {}
-            response = self._http_session.post(
-                PORTAL_API_URL + "/oauth/logout",
-                json={"refresh_token": refresh_token},
-                headers={"Content-Type": "application/json"},
-                timeout=self._timeout,
-            )
-            _check_auth_response(response, "Can't log out of portal")
-            try:
-                result = response.json()
-            except ValueError:
+        """Revoke any portal refresh token and clear local authentication state."""
+        with self._refresh_lock:
+            refresh_token = self._token.get("refresh_token") if self._token else None
+            if refresh_token:
+                self._verify_token()
+                refresh_token = cast(FlumeToken, self._token)["refresh_token"]
+                response = self._http_session.post(
+                    PORTAL_API_URL + "/oauth/logout",
+                    json={"refresh_token": refresh_token},
+                    headers=self.authorization_header,
+                    timeout=self._timeout,
+                )
+                _check_auth_response(response, "Can't log out of portal")
+                try:
+                    result = response.json()
+                except ValueError:
+                    result = {}
+            else:
                 result = {}
-            return cast(JSONDict, result)
-        finally:
             self._token = None
             self._decoded_token = None
             self.user_id = None
             self.authorization_header = None
+            return cast(JSONDict, result)
 
     def _load_token(self, token: Mapping[str, Any]) -> None:
         """Update token, user ID, decoded claims, and authorization header."""
@@ -419,9 +470,7 @@ class FlumePortalAuth:  # noqa: WPS214
     def _verify_token(self) -> None:
         """Refresh five minutes before expiry, matching the customer portal."""
         if self._decoded_token is None:
-            self.retrieve_token()
-        if self._decoded_token is None:
-            raise FlumeResponseError("Flume portal token could not be decoded.")
+            raise FlumeResponseError("Flume portal session is not authenticated.")
         token_expiration = datetime.fromtimestamp(
             self._decoded_token["exp"], tz=timezone.utc
         )
