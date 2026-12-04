@@ -203,6 +203,8 @@ def test_portal_logout_revokes_refresh_token_and_clears_auth(requests_mock):
 
     assert result["success"] is True
     assert requests_mock.last_request.json() == {"refresh_token": "refresh-token"}
+    assert requests_mock.last_request.headers["Authorization"] == f"Bearer {TOKEN}"
+    assert requests_mock.last_request.headers["Content-Type"] == "application/json"
     assert portal.token is None
     assert portal.user_id is None
     assert portal.authorization_header is None

@@ -383,7 +383,7 @@ class FlumePortalAuth:  # noqa: WPS214
                 response = self._http_session.post(
                     PORTAL_API_URL + "/oauth/logout",
                     json={"refresh_token": refresh_token},
-                    headers={"Content-Type": "application/json"},
+                    headers=self.authorization_header,
                     timeout=self._timeout,
                 )
                 _check_auth_response(response, "Can't log out of portal")
