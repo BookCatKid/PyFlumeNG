@@ -159,8 +159,15 @@ class FlumeClient:
         )
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
+        body_position = None
+        if hasattr(data, "tell"):
+            try:
+                body_position = data.tell()
+            except (OSError, ValueError):
+                pass
         while True:
             self.auth.ensure_valid()
+            sent_token = self.auth.token
             response = self._http_session.request(
                 method.upper(),
                 url,
@@ -179,7 +186,20 @@ class FlumeClient:
             except ValueError:
                 envelope = {}
             if response.status_code == 401 and not retried:
-                self.auth.refresh()
+                if hasattr(data, "read") or isinstance(data, Iterator):
+                    if body_position is None or not hasattr(data, "seek"):
+                        raise FlumeHTTPError(
+                            "Cannot replay the request body", response, envelope
+                        )
+                    try:
+                        data.seek(body_position)
+                    except (OSError, ValueError) as exc:
+                        raise FlumeHTTPError(
+                            "Cannot replay the request body", response, envelope
+                        ) from exc
+                with self.auth._refresh_lock:
+                    if self.auth.token is sent_token:
+                        self.auth.refresh()
                 retried = True
                 continue
             if response.status_code == 429:
