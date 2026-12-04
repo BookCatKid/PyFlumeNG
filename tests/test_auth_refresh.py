@@ -287,3 +287,57 @@ def test_portal_access_only_session_renews_from_credentials(requests_mock):
         "POST",
         "POST",
     ]
+
+
+def test_portal_logout_renews_expired_access_before_revocation(requests_mock):
+    """Revoke the currently rotated refresh token with a valid bearer."""
+    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    assert auth._decoded_token is not None
+    auth._decoded_token["exp"] = 0
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+
+    def revoke(request, context):
+        assert request.json() == {"refresh_token": "rotated"}
+        assert request.headers["authorization"] == f"Bearer {rotated['access_token']}"
+        return {"success": True}
+
+    requests_mock.post(PORTAL_API_URL + "/oauth/logout", json=revoke)
+
+    assert auth.logout() == {"success": True}
+    assert auth.token is None
+    assert [request.url for request in requests_mock.request_history] == [
+        PORTAL_OAUTH_TOKEN_URL,
+        PORTAL_API_URL + "/oauth/logout",
+    ]
+
+
+def test_failed_logout_keeps_token_for_retry(requests_mock):
+    """Failed revocation must leave credentials available to retry."""
+    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    requests_mock.post(
+        PORTAL_API_URL + "/oauth/logout",
+        [
+            {"status_code": 500, "text": "Unavailable"},
+            {"json": {"success": True}},
+        ],
+    )
+    with pytest.raises(FlumeResponseError):
+        auth.logout()
+    assert auth.token == CONST_FLUME_TOKEN
+    assert auth.authorization_header is not None
+
+    assert auth.logout() == {"success": True}
+    assert auth.token is None
+
+
+def test_invalid_grant_in_message_overrides_unrelated_error(requests_mock):
+    """Flume may return both a generic error and an invalid grant message."""
+    auth = personal_auth()
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        status_code=400,
+        json={"success": False, "error": "bad_request", "message": "Invalid Grant"},
+    )
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()

@@ -48,12 +48,13 @@ def _check_auth_response(
         except ValueError:
             body = None
         if isinstance(body, dict):
-            error = body.get("error") or body.get("message")
-            if (
-                isinstance(error, str)
-                and error.lower().replace(" ", "_") in _OAUTH_CREDENTIAL_ERRORS
-            ):
-                raise FlumeAuthError(message)
+            for field in ("error", "message"):
+                error = body.get(field)
+                if (
+                    isinstance(error, str)
+                    and error.lower().replace(" ", "_") in _OAUTH_CREDENTIAL_ERRORS
+                ):
+                    raise FlumeAuthError(message)
     raise FlumeResponseError("{0} (HTTP {1})".format(message, status))
 
 
@@ -383,9 +384,9 @@ class FlumePortalAuth:  # noqa: WPS214
         """Revoke the portal refresh token and clear local authentication state."""
         with self._refresh_lock:
             refresh_token = self._token.get("refresh_token") if self._token else None
-            try:
-                if not refresh_token:
-                    return {}
+            if refresh_token:
+                self._verify_token()
+                refresh_token = cast(FlumeToken, self._token)["refresh_token"]
                 response = self._http_session.post(
                     PORTAL_API_URL + "/oauth/logout",
                     json={"refresh_token": refresh_token},
@@ -397,12 +398,13 @@ class FlumePortalAuth:  # noqa: WPS214
                     result = response.json()
                 except ValueError:
                     result = {}
-                return cast(JSONDict, result)
-            finally:
-                self._token = None
-                self._decoded_token = None
-                self.user_id = None
-                self.authorization_header = None
+            else:
+                result = {}
+            self._token = None
+            self._decoded_token = None
+            self.user_id = None
+            self.authorization_header = None
+            return cast(JSONDict, result)
 
     def _load_token(self, token: Mapping[str, Any]) -> None:
         """Update token, user ID, decoded claims, and authorization header."""
