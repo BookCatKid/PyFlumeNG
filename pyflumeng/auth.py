@@ -170,6 +170,8 @@ class FlumeAuth:  # noqa: WPS214
     def ensure_valid(self) -> None:
         """Refresh when the personal token approaches expiry."""
         with self._refresh_lock:
+            if self._notifying_token_change:
+                return
             self._notify_token_change()
             self._verify_token()
 
@@ -205,9 +207,11 @@ class FlumeAuth:  # noqa: WPS214
             return
         self._notifying_token_change = True
         try:
-            self._on_token_change(pending.copy())
-            if self._pending_token_change == pending:
-                self._pending_token_change = None
+            while self._pending_token_change is not None:
+                pending = self._pending_token_change
+                self._on_token_change(pending.copy())
+                if self._pending_token_change == pending:
+                    self._pending_token_change = None
         finally:
             self._notifying_token_change = False
 

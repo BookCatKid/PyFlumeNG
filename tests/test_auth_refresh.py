@@ -550,3 +550,33 @@ def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock
     assert auth.token == CONST_FLUME_TOKEN
     assert changes == []
     assert requests_mock.call_count == 2
+
+
+def test_personal_callback_saves_token_rotated_during_callback(requests_mock):
+    """Nested refreshes must persist the most recently rotated token."""
+    first = dict(CONST_FLUME_TOKEN, refresh_token="first")
+    second = dict(CONST_FLUME_TOKEN, refresh_token="second")
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        [{"json": {"data": [first]}}, {"json": {"data": [second]}}],
+    )
+    changes = []
+
+    def persist(token):
+        changes.append(token)
+        if len(changes) == 1:
+            auth.refresh_token()
+
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=persist,
+    )
+    auth.refresh_token()
+
+    assert auth.token == second
+    assert changes == [first, second]
+    assert requests_mock.call_count == 2
