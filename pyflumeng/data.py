@@ -111,6 +111,7 @@ class FlumeData:
                 self.device_id,
             ),
         )
+        self._flume_auth.ensure_valid()
         response = self._http_session.post(
             url,
             json=cast(Any, self.query_payload),

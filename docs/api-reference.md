@@ -18,7 +18,7 @@ Interact with API Authentication.
 - `refresh() -> None`
   Refresh through the common PyFlumeNG auth interface.
 - `ensure_valid() -> None`
-  Refresh when the token expires within twelve hours.
+  Refresh when the personal token approaches expiry.
 - `retrieve_token() -> None`
   Return authorization token for session.
 

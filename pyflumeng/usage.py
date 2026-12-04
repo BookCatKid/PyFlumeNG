@@ -171,6 +171,7 @@ class FlumeUsageAlertList:
                 rule_id,
             ),
         )
+        self._flume_auth.ensure_valid()
         response = self._http_session.request(
             "PATCH",
             api_url,
@@ -240,6 +241,7 @@ class FlumeUsageAlertList:
             object: Reponse in JSON format from API.
         """
 
+        self._flume_auth.ensure_valid()
         response = self._http_session.request(
             "GET",
             api_url,

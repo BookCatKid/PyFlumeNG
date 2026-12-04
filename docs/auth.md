@@ -119,7 +119,9 @@ pollers should leave headroom and honor any server-provided `Retry-After` value.
 
 Portal tokens refresh five minutes before expiry, matching the web
 application's refresh window. Call `auth.logout()` to revoke the refresh token
-through `/oauth/logout` and clear the local token state.
+through `/oauth/logout` and then clear local authentication. A failed revocation
+preserves the token for retry; without a refresh token, logout only clears the
+local authentication state.
 
 Portal auth is required for operations that Flume rejects when performed with
 a normal Personal API token. Usage-alert rule writes are the clearest example:
