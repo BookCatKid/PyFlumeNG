@@ -123,7 +123,6 @@ class FlumeClient:
         )
         self.base_url: str = (base_url or selected_base_url).rstrip("/")
         self.timeout: float = timeout
-        self.last_response: Optional[Response] = None
         self.rate_limit = auth.rate_limit
 
     def request(
@@ -140,6 +139,18 @@ class FlumeClient:
         A 401 is retried once after refreshing the auth object. All other
         errors retain the response envelope and are raised as typed errors.
         """
+        return self._request(method, path, params, json, data, **kwargs)[0]
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[RequestParams] = None,
+        json: Optional[JSONValue] = None,
+        data: Any = None,
+        **kwargs: Any,
+    ) -> Tuple[JSONDict, Response]:
+        """Execute the request and preserve its response alongside the envelope."""
         url = (
             path
             if path.startswith("http")
@@ -159,7 +170,6 @@ class FlumeClient:
                 timeout=request_timeout,
                 **kwargs,
             )
-            self.last_response = response
             if self.rate_limit is not None:
                 self.rate_limit.update_from_headers(response.headers)
             try:
@@ -180,7 +190,7 @@ class FlumeClient:
                 )
             if response.status_code < 200 or response.status_code >= 300:
                 raise FlumeHTTPError("Flume API request failed", response, envelope)
-            return envelope
+            return envelope, response
 
     @overload
     def data(
@@ -2015,6 +2025,4 @@ class FlumeClient:
 
     def raw_response(self, method: str, path: str, **kwargs: Any) -> Response:
         """Call an endpoint and return the underlying Requests response."""
-        self.request(method, path, **kwargs)
-        assert self.last_response is not None
-        return self.last_response
+        return self._request(method, path, **kwargs)[1]
