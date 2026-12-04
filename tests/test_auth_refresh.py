@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Event
+from threading import Barrier, Event
 from urllib.parse import parse_qs
 
 import jwt
@@ -362,8 +362,10 @@ def test_personal_token_change_callback_on_login_and_refresh(requests_mock):
     changes = []
 
     def reply(request, context):
-        if request.json()["grant_type"] == "password":
+        grant = request.json()["grant_type"]
+        if grant == "password":
             return {"data": [retrieved]}
+        assert grant == "refresh_token"
         return {"data": [rotated]}
 
     requests_mock.post(URL_OAUTH_TOKEN, json=reply)
@@ -401,7 +403,16 @@ def test_personal_token_change_callback_on_concurrent_validation(requests_mock):
     """Concurrent token checks notify exactly once for a single refresh."""
     changes = []
     token = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
-    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [token]})
+    workers_ready = Barrier(2)
+    refresh_started = Event()
+    release_refresh = Event()
+
+    def reply(request, context):
+        refresh_started.set()
+        assert release_refresh.wait(5)
+        return {"data": [token]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
     auth = FlumeAuth(
         "user",
         "password",
@@ -413,8 +424,16 @@ def test_personal_token_change_callback_on_concurrent_validation(requests_mock):
     assert auth._decoded_token is not None
     auth._decoded_token["exp"] = 0
 
+    def validate():
+        workers_ready.wait(timeout=5)
+        auth.ensure_valid()
+
     with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = [executor.submit(auth.ensure_valid) for _ in range(2)]
+        futures = [executor.submit(validate) for _ in range(2)]
+        try:
+            assert refresh_started.wait(5)
+        finally:
+            release_refresh.set()
         for future in futures:
             future.result(timeout=5)
 
@@ -460,8 +479,10 @@ def test_personal_token_change_callback_fallback_notifies_once(requests_mock):
     changes = []
 
     def reply(request, context):
-        if request.json()["grant_type"] == "refresh_token":
+        grant = request.json()["grant_type"]
+        if grant == "refresh_token":
             return {"data": [{"access_token": "malformed-jwt", "refresh_token": "bad"}]}
+        assert grant == "password"
         return {"data": [recovered]}
 
     requests_mock.post(URL_OAUTH_TOKEN, json=reply)
@@ -478,3 +499,54 @@ def test_personal_token_change_callback_fallback_notifies_once(requests_mock):
     assert auth.token == recovered
     assert changes == [recovered]
     assert len(requests_mock.request_history) == 2
+
+
+def test_personal_token_change_callback_can_reenter_validation(requests_mock):
+    """A callback may safely validate the same auth instance."""
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [rotated]})
+    callbacks = []
+
+    def persist(token):
+        callbacks.append(token)
+        auth.ensure_valid()
+
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=persist,
+    )
+    auth.refresh_token()
+
+    assert callbacks == [rotated]
+    assert requests_mock.call_count == 1
+
+
+def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock):
+    """An invalid refresh followed by an unchanged password token needs no save."""
+    changes = []
+
+    def reply(request, context):
+        grant = request.json()["grant_type"]
+        if grant == "refresh_token":
+            return {"data": [{"access_token": "malformed-jwt", "refresh_token": "bad"}]}
+        assert grant == "password"
+        return {"data": [dict(CONST_FLUME_TOKEN)]}
+
+    requests_mock.post(URL_OAUTH_TOKEN, json=reply)
+    auth = FlumeAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changes.append,
+    )
+    auth.refresh_token()
+
+    assert auth.token == CONST_FLUME_TOKEN
+    assert changes == []
+    assert requests_mock.call_count == 2

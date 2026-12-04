@@ -125,6 +125,7 @@ class FlumeAuth:  # noqa: WPS214
         self._timeout: float = timeout
         self._on_token_change = on_token_change
         self._pending_token_change: Optional[FlumeToken] = None
+        self._notifying_token_change = False
         self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
@@ -195,9 +196,20 @@ class FlumeAuth:  # noqa: WPS214
 
     def _notify_token_change(self) -> None:
         """Retry a pending persistence callback until it succeeds."""
-        if self._pending_token_change is not None and self._on_token_change is not None:
-            self._on_token_change(self._pending_token_change.copy())
-            self._pending_token_change = None
+        pending = self._pending_token_change
+        if (
+            pending is None
+            or self._on_token_change is None
+            or self._notifying_token_change
+        ):
+            return
+        self._notifying_token_change = True
+        try:
+            self._on_token_change(pending.copy())
+            if self._pending_token_change == pending:
+                self._pending_token_change = None
+        finally:
+            self._notifying_token_change = False
 
     def _load_token(self, token: Optional[Mapping[str, Any]]) -> None:
         """
@@ -212,25 +224,19 @@ class FlumeAuth:  # noqa: WPS214
             return
 
         jwt_options: Options = {"verify_signature": False}
-        self._token = _validated_token(token)
+        validated = _validated_token(token)
         try:
-            self._decoded_token = jwt.decode(
-                self._token["access_token"],
-                options=jwt_options,
-            )
-        except jwt.exceptions.DecodeError:
+            decoded = jwt.decode(validated["access_token"], options=jwt_options)
+        except (jwt.exceptions.DecodeError, TypeError):
             LOGGER.debug("Poorly formatted Access Token, fetching token using _creds")
             self.retrieve_token()
-        except TypeError:
-            LOGGER.debug("Token TypeError, fetching token using _creds")
-            self.retrieve_token()
+            return
 
-        if self._decoded_token is None:
-            raise FlumeResponseError("Flume token could not be decoded.")
-        self.user_id = self._decoded_token["user_id"]
-
+        self._token = validated
+        self._decoded_token = decoded
+        self.user_id = decoded["user_id"]
         self.authorization_header = {
-            "authorization": "Bearer {0}".format(self._token.get("access_token")),
+            "authorization": "Bearer {0}".format(validated["access_token"]),
         }
 
     def _request_token(self, payload: Mapping[str, str]) -> FlumeToken:
