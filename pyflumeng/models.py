@@ -57,18 +57,17 @@ class FlumeModel:
         for key, default in self.defaults.items():
             object.__setattr__(self, key, deepcopy(default))
         for key, item in source.items():
-            model = self.nested.get(key)
-            if model is not None and item is not None:
-                if isinstance(item, list):
-                    item = [
-                        model(value) if isinstance(value, Mapping) else value
-                        for value in item
-                    ]
-                elif isinstance(item, Mapping):
-                    item = model(item)
-            object.__setattr__(self, key, item)
+            setattr(self, key, item)
 
     def __setattr__(self, key: str, value: Any) -> None:
+        model = type(self).nested.get(key)
+        if model is not None and value is not None:
+            if isinstance(value, list):
+                value = [
+                    model(item) if isinstance(item, Mapping) else item for item in value
+                ]
+            elif isinstance(value, Mapping):
+                value = model(value)
         object.__setattr__(self, key, value)
         if key.startswith("_"):
             return
