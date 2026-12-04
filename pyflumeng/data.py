@@ -158,6 +158,8 @@ class FlumeData:
         """
         _ = cls
         units = units.upper()
+        if units not in ("GALLONS", "LITERS", "CUBIC_FEET", "CUBIC_METERS"):
+            raise ValueError(f"Unsupported Flume unit: {units}")
         datetime_localtime = datetime.now(timezone.utc).astimezone(ZoneInfo(device_tz))
 
         queries: List[QuerySpec] = [

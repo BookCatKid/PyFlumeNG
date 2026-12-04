@@ -63,3 +63,18 @@ def test_legacy_update_does_not_delay_requests(requests_mock, portal):
         {query["units"] for query in request.json()["queries"]} == {"LITERS"}
         for request in requests_mock.request_history
     )
+
+
+@pytest.mark.parametrize("unit", ["gallonss", "yards", ""])
+def test_invalid_default_units_rejected_locally(unit):
+    with pytest.raises(ValueError, match="Unsupported Flume unit"):
+        FlumeData.generate_api_query_payload(timedelta(minutes=1), "UTC", units=unit)
+
+    with pytest.raises(ValueError, match="Unsupported Flume unit"):
+        FlumeData(
+            FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN),
+            "meter",
+            "UTC",
+            units=unit,
+            update_on_init=False,
+        )
