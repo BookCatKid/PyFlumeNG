@@ -501,30 +501,6 @@ def test_personal_token_change_callback_fallback_notifies_once(requests_mock):
     assert len(requests_mock.request_history) == 2
 
 
-def test_personal_token_change_callback_can_reenter_validation(requests_mock):
-    """A callback may safely validate the same auth instance."""
-    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
-    requests_mock.post(URL_OAUTH_TOKEN, json={"data": [rotated]})
-    callbacks = []
-
-    def persist(token):
-        callbacks.append(token)
-        auth.ensure_valid()
-
-    auth = FlumeAuth(
-        "user",
-        "password",
-        "client",
-        "secret",
-        flume_token=CONST_FLUME_TOKEN,
-        on_token_change=persist,
-    )
-    auth.refresh_token()
-
-    assert callbacks == [rotated]
-    assert requests_mock.call_count == 1
-
-
 def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock):
     """An invalid refresh followed by an unchanged password token needs no save."""
     changes = []
@@ -549,34 +525,4 @@ def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock
 
     assert auth.token == CONST_FLUME_TOKEN
     assert changes == []
-    assert requests_mock.call_count == 2
-
-
-def test_personal_callback_saves_token_rotated_during_callback(requests_mock):
-    """Nested refreshes must persist the most recently rotated token."""
-    first = dict(CONST_FLUME_TOKEN, refresh_token="first")
-    second = dict(CONST_FLUME_TOKEN, refresh_token="second")
-    requests_mock.post(
-        URL_OAUTH_TOKEN,
-        [{"json": {"data": [first]}}, {"json": {"data": [second]}}],
-    )
-    changes = []
-
-    def persist(token):
-        changes.append(token)
-        if len(changes) == 1:
-            auth.refresh_token()
-
-    auth = FlumeAuth(
-        "user",
-        "password",
-        "client",
-        "secret",
-        flume_token=CONST_FLUME_TOKEN,
-        on_token_change=persist,
-    )
-    auth.refresh_token()
-
-    assert auth.token == second
-    assert changes == [first, second]
     assert requests_mock.call_count == 2

@@ -69,6 +69,7 @@ The auth object refreshes expiring tokens automatically when used through
 `FlumeClient`. Pass `on_token_change=save_token` to `PersonalAuth` to receive
 new OAuth token pairs after login or refresh. The callback is synchronous and
 runs before the auth call returns, so applications can persist rotated tokens.
+It should save the token and return without invoking further auth methods.
 Restoring an existing token through `flume_token` does not invoke the callback.
 Its `RateLimitState` starts with the Personal API baseline of 120 requests and
 is updated from Flume's rate-limit response headers when present.

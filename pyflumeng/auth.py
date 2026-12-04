@@ -125,7 +125,6 @@ class FlumeAuth:  # noqa: WPS214
         self._timeout: float = timeout
         self._on_token_change = on_token_change
         self._pending_token_change: Optional[FlumeToken] = None
-        self._notifying_token_change = False
         self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[Dict[str, Any]] = None
@@ -170,8 +169,6 @@ class FlumeAuth:  # noqa: WPS214
     def ensure_valid(self) -> None:
         """Refresh when the personal token approaches expiry."""
         with self._refresh_lock:
-            if self._notifying_token_change:
-                return
             self._notify_token_change()
             self._verify_token()
 
@@ -199,21 +196,10 @@ class FlumeAuth:  # noqa: WPS214
     def _notify_token_change(self) -> None:
         """Retry a pending persistence callback until it succeeds."""
         pending = self._pending_token_change
-        if (
-            pending is None
-            or self._on_token_change is None
-            or self._notifying_token_change
-        ):
-            return
-        self._notifying_token_change = True
-        try:
-            while self._pending_token_change is not None:
-                pending = self._pending_token_change
-                self._on_token_change(pending.copy())
-                if self._pending_token_change == pending:
-                    self._pending_token_change = None
-        finally:
-            self._notifying_token_change = False
+        if pending is not None and self._on_token_change is not None:
+            self._on_token_change(pending.copy())
+            if self._pending_token_change == pending:
+                self._pending_token_change = None
 
     def _load_token(self, token: Optional[Mapping[str, Any]]) -> None:
         """
