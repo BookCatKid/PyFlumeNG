@@ -1,6 +1,7 @@
 """Legacy usage queries honor their units and make requests without artificial delays."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from requests import Session
@@ -51,9 +52,10 @@ def test_legacy_update_does_not_delay_requests(requests_mock, portal):
         units="liters",
     )
 
-    for _ in range(3):
-        data.update()
-    data.update_force()
+    with patch("time.sleep", side_effect=AssertionError("Unexpected polling delay")):
+        for _ in range(3):
+            data.update()
+        data.update_force()
 
     assert requests_mock.call_count == 4
     assert data.values == {key: 1.5 for key in expected_ids}
