@@ -49,9 +49,10 @@ def test_legacy_response_errors(status, body, reason, expected):
     assert f"Error message returned:{expected}." in str(exc.value)
 
 
-def test_legacy_http_success():
+@pytest.mark.parametrize("status", [200, 201, 204])
+def test_legacy_http_success(status):
     response = Response()
-    response.status_code = 200
+    response.status_code = status
     flume_response_error("Request failed", response)
 
 

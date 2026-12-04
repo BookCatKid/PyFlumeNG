@@ -117,16 +117,8 @@ def format_start_week(time: datetime) -> str:
 
 
 def flume_response_error(message: str, response: Response) -> None:
-    """Define a function to handle response errors from the Flume API.
-
-    Args:
-        message (string): Message received as error
-        response (string): Response received as error
-
-    Raises:
-        FlumeResponseError: Exception raised when the status code is not 200.
-    """
-    if response.status_code == 200:
+    """Raise an API error for unsuccessful HTTP responses."""
+    if 200 <= response.status_code < 300:
         return
 
     try:
