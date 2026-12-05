@@ -13,13 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "api-reference.md"
 
 PUBLIC_CLASSES = (
-    ("pyflumeng/auth.py", ("FlumeAuth", "FlumePortalAuth")),
+    ("pyflumeng/auth.py", ("PersonalAuth", "PortalAuth")),
     ("pyflumeng/client.py", ("FlumeClient",)),
-    ("pyflumeng/data.py", ("FlumeData",)),
-    ("pyflumeng/devices.py", ("FlumeDeviceList",)),
-    ("pyflumeng/leak.py", ("FlumeLeakList",)),
-    ("pyflumeng/notifications.py", ("FlumeNotificationList",)),
-    ("pyflumeng/usage.py", ("FlumeUsageAlertList",)),
     ("pyflumeng/rate_limit.py", ("RateLimitState",)),
 )
 
@@ -220,7 +215,7 @@ def generate() -> str:
         [
             "## Resource models",
             "",
-            "All resource models inherit `FlumeModel`. Known fields are typed below. Unknown fields returned by Flume are also retained, available through attribute or mapping access, and included by `to_dict()`.",
+            "All resource models inherit `FlumeModel`. Known fields are typed below. Unknown fields are retained as mapping keys and included by `to_dict()`; they are also accessible as attributes unless their names conflict with model methods.",
             "",
         ]
     )

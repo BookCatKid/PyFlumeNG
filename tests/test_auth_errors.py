@@ -5,8 +5,13 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from pyflumeng import FlumeAuth, FlumeAuthError, FlumePortalAuth, constants
-from pyflumeng.utils import FlumeResponseError
+from pyflumeng import (
+    FlumeAuthError,
+    FlumeResponseError,
+    PersonalAuth,
+    PortalAuth,
+    constants,
+)
 
 from .constants import CONST_FLUME_TOKEN, CONST_TOKEN_FILE
 from .utils import load_fixture
@@ -16,7 +21,7 @@ def test_personal_auth_does_not_log_secrets(requests_mock, caplog):
     """Never log request credentials or returned tokens, including on refresh."""
     caplog.set_level(logging.DEBUG, logger="pyflumeng.auth")
     requests_mock.post(constants.URL_OAUTH_TOKEN, text=load_fixture(CONST_TOKEN_FILE))
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "example-user", "example-password", "example-client", "example-secret"
     )
     auth.refresh_token()
@@ -50,7 +55,7 @@ def test_personal_rejected_credentials(requests_mock, status, body):
     """Report credential rejection using the typed and legacy exception APIs."""
     requests_mock.post(constants.URL_OAUTH_TOKEN, status_code=status, json=body)
     with pytest.raises(FlumeAuthError) as exc:
-        FlumeAuth("user", "password", "client", "secret")
+        PersonalAuth("user", "password", "client", "secret")
     assert isinstance(exc.value, FlumeResponseError)
 
 
@@ -67,7 +72,7 @@ def test_personal_other_failures(requests_mock, status, body):
     """Do not ask users to replace credentials for unrelated failures."""
     requests_mock.post(constants.URL_OAUTH_TOKEN, status_code=status, json=body)
     with pytest.raises(FlumeResponseError) as exc:
-        FlumeAuth("user", "password", "client", "secret")
+        PersonalAuth("user", "password", "client", "secret")
     assert not isinstance(exc.value, FlumeAuthError)
 
 
@@ -79,7 +84,7 @@ def test_portal_authorize_http_error(requests_mock, status):
         constants.PORTAL_OAUTH_AUTHORIZE_URL, status_code=status, text="<html />"
     )
     with pytest.raises(FlumeResponseError) as exc:
-        FlumePortalAuth("user", "password")
+        PortalAuth("user", "password")
     assert isinstance(exc.value, FlumeAuthError) == (status in (401, 403))
 
 
@@ -98,5 +103,5 @@ def test_portal_authorize_oauth_error(requests_mock, valid_state):
 
     requests_mock.post(constants.PORTAL_OAUTH_AUTHORIZE_URL, text=authorize)
     with pytest.raises(FlumeResponseError) as exc:
-        FlumePortalAuth("user", "password")
+        PortalAuth("user", "password")
     assert isinstance(exc.value, FlumeAuthError) == valid_state

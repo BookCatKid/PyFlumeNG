@@ -27,8 +27,8 @@ def main() -> None:
     )
 
     rules = []
-    for device in client.list_portal_devices():
-        for rule in client.list_portal_usage_alert_rules(str(device.id)):
+    for device in client.list_devices():
+        for rule in client.list_usage_alert_rules(str(device.id)):
             rules.append((device, rule))
 
     if not rules:
@@ -80,7 +80,7 @@ def main() -> None:
     name = rule.name or "Unnamed rule"
     print(f"\nSetting {name!r} to {_state_label(state).strip()}...")
     print(
-        client.set_portal_usage_alert_rule_active(
+        client.set_usage_alert_rule_active(
             str(device.id),
             str(rule.id),
             state,

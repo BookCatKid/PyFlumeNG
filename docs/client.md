@@ -20,7 +20,7 @@ client = pyflumeng.FlumeClient(auth)
 
 devices = client.list_devices()
 rules = client.list_usage_alert_rules(devices[0].id)
-accuracy = client.get_meter_accuracy(devices[0].id)
+accuracy = client.list_meter_accuracy(devices[0].id)
 ```
 
 The example uses `PortalAuth` because it gives access to both ordinary reads
@@ -30,27 +30,9 @@ and queries.
 
 ## User-scoped reads with either token
 
-Several early portal helpers were named as if the customer portal used a
-parallel set of root read routes. Live testing shows that many portal reads use
-the same user-scoped route as the Personal API. For example:
+Use `list_devices()`, `list_notifications()`, `list_leaks()`, `get_current_flow()`, and `query()` regardless of authentication mode. `list_leaks()` returns `list[Leak]`, even when Flume supplies only one active leak.
 
-```python
-client.list_devices()  # /users/{user_id}/devices
-client.list_portal_devices()  # delegates to list_devices()
-
-client.list_notifications()  # /users/{user_id}/notifications
-client.list_portal_notifications()  # delegates to list_notifications()
-```
-
-The unprefixed read methods are not “PersonalAuth-only.” `PortalAuth` can be
-used with them as well. Portal-only functionality is determined by what the
-token and endpoint accept, not by whether the URL starts at a root resource.
-
-Some additional reads are portal-only while still living below
-`/users/{user_id}/...`, including endpoints such as do-not-alert schedules,
-integrations, meter accuracy, purchase options, and location span types. The
-library keeps these as named typed methods and lets Flume report when a device
-does not support one of them.
+Some additional reads (spans, integration resources, and meter accuracy) are portal-only. Known portal-only writes check capabilities locally before sending requests.
 
 ### Usage history and appliance samples
 
@@ -219,7 +201,7 @@ operations.
 
 List methods use `list_all()` and follow pagination until all records are
 returned. Use `iter_pages()` when page boundaries or response metadata matter.
-Use `response()` for a typed Flume envelope, `raw()` for an unwrapped future
+Use `response()` for a typed Flume envelope, `request()` for an unwrapped future
 route that does not yet have a named helper, and `raw_response()` when the
 underlying `requests.Response` is required.
 
@@ -238,7 +220,7 @@ for every resource. For example:
 devices = client.list_devices()  # list[Device]
 alerts = client.list_usage_alerts()  # list[UsageAlert]
 rules = client.list_usage_alert_rules(device_id)  # list[UsageAlertRule]
-accuracy = client.get_meter_accuracy(device_id)  # list[AccuracyResult]
+accuracy = client.list_meter_accuracy(device_id)  # list[AccuracyResult]
 ```
 
 On a live supported meter, `get_meter_accuracy()` returned a one-item list
