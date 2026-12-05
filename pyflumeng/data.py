@@ -1,10 +1,10 @@
 """Retrieve data from Flume API."""
 
-import sys
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Union, cast
 
 from requests import Session
+from zoneinfo import ZoneInfo
 
 from .auth import FlumeAuth, FlumePortalAuth  # noqa: WPS300
 from .client import FlumeClient  # noqa: WPS300
@@ -26,11 +26,6 @@ from .utils import (  # noqa: WPS300
     format_start_week,
     format_time,
 )
-
-if sys.version_info >= (3, 9):
-    from zoneinfo import ZoneInfo  # noqa: WPS433
-else:  # pragma: no cover - exercised on Python 3.8
-    from backports.zoneinfo import ZoneInfo  # noqa: WPS433,WPS440
 
 
 class FlumeData:
