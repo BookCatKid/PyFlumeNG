@@ -1,5 +1,6 @@
 """Complete resource client for documented and portal-discovered Flume routes."""
 
+from collections.abc import Mapping
 from typing import (
     Any,
     Dict,
@@ -83,6 +84,23 @@ from .types import JSONDict, JSONValue, RequestParams, ResourceId
 
 ModelT = TypeVar("ModelT", bound=FlumeModel)
 
+
+def _track_replayable_body(value: Any, positions: List[Tuple[Any, int]]) -> bool:
+    if value is None or isinstance(value, (str, bytes, bytearray, int, float, bool)):
+        return True
+    if hasattr(value, "read"):
+        try:
+            positions.append((value, value.tell()))
+            return True
+        except (AttributeError, OSError, ValueError):
+            return False
+    if isinstance(value, Mapping):
+        return all(_track_replayable_body(item, positions) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return all(_track_replayable_body(item, positions) for item in value)
+    return False
+
+
 DEFAULT_PORTAL_SPAN_TYPES: Tuple[str, ...] = (
     "IRRIGATION",
     "OUTDOOR",
@@ -165,6 +183,10 @@ class FlumeClient:
         )
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
+        positions: List[Tuple[Any, int]] = []
+        data_replayable = _track_replayable_body(data, positions)
+        files_replayable = _track_replayable_body(kwargs.get("files"), positions)
+        replayable = data_replayable and files_replayable
         while True:
             self.auth.ensure_valid()
             with self.auth._refresh_lock:
@@ -197,10 +219,15 @@ class FlumeClient:
                 decoded = {}
             envelope = decoded
             if response.status_code == 401 and not retried:
+                try:
+                    for stream, position in positions:
+                        stream.seek(position)
+                except (AttributeError, OSError, ValueError):
+                    replayable = False
                 with self.auth._refresh_lock:
                     if self.auth.token is sent_token:
                         self.auth.refresh()
-                if data is not None or kwargs.get("files") is not None:
+                if not replayable:
                     raise FlumeHTTPError(
                         "Cannot replay the request body", response, envelope
                     )
