@@ -355,6 +355,7 @@ class PortalAuth:  # noqa: WPS214
     def retrieve_token(self) -> None:
         """Authenticate through the portal and exchange the authorization code."""
         with self._refresh_lock:
+            self._notify_token_change()
             state = uuid4().hex
             response = self._http_session.get(
                 PORTAL_API_URL + "/account/login",
@@ -417,6 +418,7 @@ class PortalAuth:  # noqa: WPS214
     def refresh_token(self) -> None:
         """Refresh the portal token using its form-encoded refresh flow."""
         with self._refresh_lock:
+            self._notify_token_change()
             if self._token is None:
                 raise FlumeResponseError("Flume portal session is not authenticated.")
             if not self._token.get("refresh_token"):

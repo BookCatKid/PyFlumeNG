@@ -73,6 +73,10 @@ def test_fields_named_like_mapping_methods_are_preserved():
     del device["values"]
     assert callable(device.values)
     assert "values" not in device
+    device["values"] = [Device({"id": 2})]
+    device["update"] = Device({"id": 3})
+    assert device.to_dict()["values"] == [{"id": 2}]
+    assert device.to_dict()["update"] == {"id": 3}
     details = NotificationUsageDetail({"samples": [2.0]})
     assert list(details.values()) == [[2.0]]
 
@@ -142,6 +146,31 @@ def test_portal_callback_retries_failed_persistence(requests_mock):
     assert auth.token == rotated
     auth.ensure_valid()
     assert calls == [rotated, rotated]
+
+
+def test_portal_refresh_persists_pending_token_before_rotating_again(requests_mock):
+    calls = []
+
+    def persist(token):
+        calls.append(token)
+        if len(calls) == 1:
+            raise OSError("save failed")
+
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    next_token = dict(CONST_FLUME_TOKEN, refresh_token="next")
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL,
+        [{"json": {"data": [rotated]}}, {"json": {"data": [next_token]}}],
+    )
+    auth = PortalAuth("u", "p", flume_token=CONST_FLUME_TOKEN, on_token_change=persist)
+    with pytest.raises(OSError, match="save failed"):
+        auth.refresh_token()
+    assert len(requests_mock.request_history) == 1
+
+    auth.refresh_token()
+    assert calls == [rotated, rotated, next_token]
+    assert len(requests_mock.request_history) == 2
+    assert "refresh_token=rotated" in requests_mock.last_request.text
 
 
 def test_custom_request_headers_do_not_override_bearer_token(requests_mock):

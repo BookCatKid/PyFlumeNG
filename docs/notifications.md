@@ -22,12 +22,15 @@ which includes an additional currently unnamed bit `64`. PyFlumeNG therefore
 never reconstructs the whole mask from the known enum.
 
 ```python
-subscription = client.list_notification_subscriptions()[0]
+from pyflumeng import FlumeClient, NotificationPreference, PortalAuth
+
+portal_client = FlumeClient(PortalAuth("email", "password"))
+subscription = portal_client.list_notification_subscriptions()[0]
 print(subscription.unknown_notification_bits)  # preserves e.g. 64
 
-client.set_subscription_notification_preference(
+portal_client.set_subscription_notification_preference(
     subscription.id,
-    pyflumeng.NotificationPreference.BATTERY,
+    NotificationPreference.BATTERY,
     False,
 )
 ```

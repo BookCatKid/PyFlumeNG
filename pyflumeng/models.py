@@ -116,7 +116,7 @@ class FlumeModel(MutableMapping[str, Any]):
     def to_dict(self) -> JSONDict:
         result: Dict[str, Any] = {}
         present_fields = self._present_fields
-        for key, value in self.__dict__.items():
+        for key, value in (self.__dict__ | self._extra_fields).items():
             if key.startswith("_") or key not in present_fields:
                 continue
             if isinstance(value, FlumeModel):
@@ -126,8 +126,6 @@ class FlumeModel(MutableMapping[str, Any]):
                     item.to_dict() if isinstance(item, FlumeModel) else item
                     for item in value
                 ]
-            result[key] = deepcopy(value)
-        for key, value in self._extra_fields.items():
             result[key] = deepcopy(value)
         return cast(JSONDict, result)
 

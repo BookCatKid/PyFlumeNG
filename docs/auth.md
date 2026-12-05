@@ -22,20 +22,21 @@ Construction authenticates immediately unless a valid `flume_token` is supplied.
 
 ## Token persistence
 
-Both auth modes accept `flume_token` and `on_token_change`. The callback receives a copy of each newly issued token pair after login or refresh and runs synchronously, so callers can persist rotated tokens before other requests proceed. Loading an unchanged token does not call it. A failed callback propagates its exception and the pending token is offered for persistence again on the next authorization check.
+Both auth modes accept `flume_token` and `on_token_change`. The callback receives a copy of each newly issued token pair after login or refresh and runs synchronously, so callers can persist rotated tokens before other requests proceed. Loading an unchanged token does not call it. A failed callback during refresh propagates its exception, and the pending token is offered again on the next authorization check. If the callback fails during construction, initialization raises; correct the storage failure and construct a new auth object.
 
 ```python
 import json
 import os
+import tempfile
 from pathlib import Path
 from pyflumeng import PersonalAuth
 
 path = Path("flume-token.json")
 
 def persist_token(token):
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(token))
-    os.replace(temporary, path)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temporary:
+        json.dump(token, temporary)
+    os.replace(temporary.name, path)
 
 auth = PersonalAuth(
     "email", "password", "client_id", "client_secret",
