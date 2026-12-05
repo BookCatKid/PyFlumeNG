@@ -767,10 +767,11 @@ def test_pagination_rejects_untrusted_redirects(requests_mock, next_url):
     assert requests_mock.last_request.url.startswith(API_BASE_URL)
 
 
-def test_pagination_allows_same_origin_absolute_url(requests_mock):
-    """Absolute Flume API pagination links remain supported."""
+@pytest.mark.parametrize("authority", ["api.flumetech.com", "API.FLUMETECH.COM:443"])
+def test_pagination_allows_same_origin_absolute_url(requests_mock, authority):
+    """Equivalent absolute Flume API pagination links remain supported."""
     first = API_BASE_URL + "/users/12345/devices"
-    second = first + "?offset=1"
+    second = f"https://{authority}/users/12345/devices?offset=1"
     requests_mock.get(
         first, json={"data": [{"id": "first"}], "pagination": {"next": second}}
     )
@@ -780,6 +781,18 @@ def test_pagination_allows_same_origin_absolute_url(requests_mock):
         "first",
         "second",
     ]
+
+
+@pytest.mark.parametrize(
+    "next_url", ["https://[broken", "https://api.flumetech.com:invalid/next"]
+)
+def test_pagination_reports_malformed_links_as_response_errors(requests_mock, next_url):
+    first = API_BASE_URL + "/users/12345/devices"
+    requests_mock.get(first, json={"data": [], "pagination": {"next": next_url}})
+
+    with pytest.raises(FlumeResponseError, match="pagination"):
+        FlumeClient(auth()).list_devices()
+    assert len(requests_mock.request_history) == 1
 
 
 def test_iter_pages_rejects_repeated_links(requests_mock):

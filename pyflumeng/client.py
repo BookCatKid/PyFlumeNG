@@ -354,6 +354,9 @@ class FlumeClient:
         request_params.setdefault("limit", 2000)
         request_params.setdefault("offset", 0)
         next_path: Optional[str] = path
+        base_url = self.base_url
+        base = urlsplit(base_url)
+        base_port = base.port or (443 if base.scheme == "https" else 80)
         seen: Set[Tuple[str, Tuple[Tuple[str, str], ...]]] = set()
         while next_path:
             marker = (
@@ -369,12 +372,22 @@ class FlumeClient:
             yield page
             next_path = page.next_url
             if next_path:
-                target = urlsplit(urljoin(self.base_url + "/", next_path))
-                base = urlsplit(self.base_url)
-                if (target.scheme, target.netloc) != (base.scheme, base.netloc):
+                try:
+                    target = urlsplit(urljoin(base_url + "/", next_path))
+                    target_port = target.port or (
+                        443 if target.scheme == "https" else 80
+                    )
+                except ValueError as exc:
+                    raise FlumeResponseError("Invalid Flume pagination link") from exc
+                if (target.scheme, target.hostname, target_port) != (
+                    base.scheme,
+                    base.hostname,
+                    base_port,
+                ):
                     raise FlumeResponseError(
                         "Flume pagination points outside the API origin"
                     )
+                next_path = target.geturl()
             request_params = {}
 
     def _user_path(self, suffix: str = "") -> str:
