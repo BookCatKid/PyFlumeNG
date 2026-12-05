@@ -36,7 +36,10 @@ path = Path("flume-token.json")
 def persist_token(token):
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temporary:
         json.dump(token, temporary)
-    os.replace(temporary.name, path)
+    try:
+        os.replace(temporary.name, path)
+    finally:
+        Path(temporary.name).unlink(missing_ok=True)
 
 auth = PersonalAuth(
     "email", "password", "client_id", "client_secret",

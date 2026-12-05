@@ -75,8 +75,11 @@ def test_fields_named_like_mapping_methods_are_preserved():
     assert "values" not in device
     device["values"] = [Device({"id": 2})]
     device["update"] = Device({"id": 3})
-    assert device.to_dict()["values"] == [{"id": 2}]
-    assert device.to_dict()["update"] == {"id": 3}
+    serialized = device.to_dict()
+    assert isinstance(serialized["values"][0], dict)
+    assert serialized["values"] == [{"id": 2}]
+    assert isinstance(serialized["update"], dict)
+    assert serialized["update"] == {"id": 3}
     details = NotificationUsageDetail({"samples": [2.0]})
     assert list(details.values()) == [[2.0]]
 
