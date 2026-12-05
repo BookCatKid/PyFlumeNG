@@ -40,7 +40,11 @@ from pyflumeng import (
 from pyflumeng.auth import PORTAL_OAUTH_AUTHORIZE_URL, PORTAL_OAUTH_TOKEN_URL
 from pyflumeng.constants import API_BASE_URL, PORTAL_API_URL, URL_OAUTH_TOKEN
 from pyflumeng.devices import FlumeDeviceList
-from pyflumeng.errors import FlumeCapabilityError, FlumeRateLimitError
+from pyflumeng.errors import (
+    FlumeCapabilityError,
+    FlumeRateLimitError,
+    FlumeResponseError,
+)
 from pyflumeng.leak import FlumeLeakList
 from pyflumeng.rate_limit import RateLimitState
 
@@ -741,6 +745,41 @@ def test_iter_pages_returns_typed_envelopes(requests_mock):
     assert pages[0].data[0].id == "one"
     assert pages[0].next_url.endswith("offset=1")
     assert pages[1].data[0].id == "two"
+
+
+@pytest.mark.parametrize(
+    "next_url",
+    ["https://other.example.invalid/next", "http://api.flumetech.com/next"],
+)
+def test_pagination_rejects_untrusted_redirects(requests_mock, next_url):
+    """Pagination must not forward bearer credentials to an external origin."""
+    first = API_BASE_URL + "/users/12345/devices"
+    requests_mock.get(
+        first,
+        json={"data": [{"id": "first"}], "pagination": {"next": next_url}},
+    )
+    requests_mock.get(next_url, json={"data": [{"id": "external"}]})
+
+    with pytest.raises(FlumeResponseError, match="pagination"):
+        FlumeClient(auth()).list_devices()
+
+    assert len(requests_mock.request_history) == 1
+    assert requests_mock.last_request.url.startswith(API_BASE_URL)
+
+
+def test_pagination_allows_same_origin_absolute_url(requests_mock):
+    """Absolute Flume API pagination links remain supported."""
+    first = API_BASE_URL + "/users/12345/devices"
+    second = first + "?offset=1"
+    requests_mock.get(
+        first, json={"data": [{"id": "first"}], "pagination": {"next": second}}
+    )
+    requests_mock.get(second, json={"data": [{"id": "second"}]})
+
+    assert [device.id for device in FlumeClient(auth()).list_devices()] == [
+        "first",
+        "second",
+    ]
 
 
 def test_iter_pages_rejects_repeated_links(requests_mock):

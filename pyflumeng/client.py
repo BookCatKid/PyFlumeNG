@@ -15,7 +15,7 @@ from typing import (
     cast,
     overload,
 )
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from requests import Response, Session
 
@@ -368,6 +368,13 @@ class FlumeClient:
             page = self.response("GET", next_path, model=model, params=request_params)
             yield page
             next_path = page.next_url
+            if next_path:
+                target = urlsplit(urljoin(self.base_url + "/", next_path))
+                base = urlsplit(self.base_url)
+                if (target.scheme, target.netloc) != (base.scheme, base.netloc):
+                    raise FlumeResponseError(
+                        "Flume pagination points outside the API origin"
+                    )
             request_params = {}
 
     def _user_path(self, suffix: str = "") -> str:
