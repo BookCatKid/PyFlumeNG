@@ -167,46 +167,79 @@ def test_concurrent_401_reuses_single_rotated_refresh_token(requests_mock):
     assert attempts == [CONST_FLUME_TOKEN["refresh_token"]]
 
 
-def test_unauthorized_upload_is_not_resent(requests_mock):
-    """A 401 refreshes credentials but never resends the upload body."""
-    from io import BytesIO
-
-    import pytest
-
+def test_401_retries_replayable_request_bodies(requests_mock):
+    """Immutable bodies and ordinary form data retain the original retry behavior."""
     from pyflumeng.constants import URL_OAUTH_TOKEN
-    from pyflumeng.errors import FlumeHTTPError
 
     requests_mock.post(
         URL_OAUTH_TOKEN,
         json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
     )
-
-    for body in (BytesIO(b"payload"), b"payload"):
+    for body in (b"payload", "payload", {"value": "payload"}, [("value", "payload")]):
         auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        sent = []
+
+        def send(method, url, sent=sent, **kwargs):
+            sent.append(kwargs["data"])
+            response = Response()
+            response.status_code = 401 if len(sent) == 1 else 200
+            response._content = b'{"success":true}'
+            return response
+
         session = Session()
-        response = Response()
-        response.status_code = 401
-        response._content = b"Unauthorized"
-        session.request = Mock(return_value=response)
-        with pytest.raises(FlumeHTTPError, match="replay"):
-            FlumeClient(auth, http_session=session).request(
-                "POST", "/upload", data=body
-            )
-        assert session.request.call_count == 1
+        session.request = Mock(side_effect=send)
+        assert FlumeClient(auth, http_session=session).request(
+            "POST", "/upload", data=body
+        )["success"]
+        assert sent == [body, body]
         assert auth.token["refresh_token"] == "rotated"
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
-    session = Session()
-    response = Response()
-    response.status_code = 401
-    response._content = b"Unauthorized"
-    session.request = Mock(return_value=response)
-    with pytest.raises(FlumeHTTPError, match="replay"):
-        FlumeClient(auth, http_session=session).request(
-            "POST", "/upload", files={"attachment": BytesIO(b"payload")}
-        )
-    assert session.request.call_count == 1
-    assert auth.token["refresh_token"] == "rotated"
+
+def test_401_rewinds_seekable_request_streams(requests_mock):
+    """Retry file streams from their original offset, including multipart files."""
+    from io import BytesIO
+
+    from pyflumeng.constants import URL_OAUTH_TOKEN
+
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
+    )
+    for form in ("data", "file", "file_tuple"):
+        auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        stream = BytesIO(b"prefixpayload")
+        stream.seek(6)
+        if form == "data":
+            body = {"data": stream}
+        elif form == "file":
+            body = {"files": {"attachment": stream}}
+        else:
+            body = {
+                "files": {
+                    "attachment": ("test.bin", stream, "application/octet-stream")
+                }
+            }
+        sent = []
+
+        def send(method, url, sent=sent, **kwargs):
+            data = kwargs.get("data")
+            if data is None:
+                data = kwargs["files"]["attachment"]
+                if isinstance(data, tuple):
+                    data = data[1]
+            sent.append(data.read())
+            response = Response()
+            response.status_code = 401 if len(sent) == 1 else 200
+            response._content = b'{"success":true}'
+            return response
+
+        session = Session()
+        session.request = Mock(side_effect=send)
+        assert FlumeClient(auth, http_session=session).request(
+            "POST", "/upload", **body
+        )["success"]
+        assert sent == [b"payload", b"payload"]
+        assert auth.token["refresh_token"] == "rotated"
 
 
 def test_non_replayable_stream_is_not_retried(requests_mock):
@@ -255,3 +288,34 @@ def test_malformed_success_body_is_not_silently_accepted(requests_mock):
     with pytest.raises(FlumeResponseError):
         client.request("GET", f"/users/{auth.user_id}")
     assert client.request("GET", f"/users/{auth.user_id}") == {}
+
+
+def test_multipart_401_retry_sends_full_payload(requests_mock):
+    """The real requests encoder rebuilds a complete multipart body on retry."""
+    from io import BytesIO
+
+    from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
+
+    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    endpoint = f"{API_BASE_URL}/users/{auth.user_id}/upload"
+    requests_mock.post(endpoint, [{"status_code": 401}, {"json": {"success": True}}])
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
+    )
+    stream = BytesIO(b"prefixpayload")
+    stream.seek(6)
+
+    result = FlumeClient(auth).request(
+        "POST",
+        f"/users/{auth.user_id}/upload",
+        files={"attachment": ("test.bin", stream)},
+    )
+
+    assert result["success"] is True
+    attempts = [
+        request for request in requests_mock.request_history if request.url == endpoint
+    ]
+    assert len(attempts) == 2
+    assert all(b"payload" in request.body for request in attempts)
+    assert all(b"prefixpayload" not in request.body for request in attempts)

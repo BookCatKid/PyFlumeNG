@@ -1,8 +1,10 @@
 """Complete resource client for documented and portal-discovered Flume routes."""
 
+from collections.abc import Mapping
 from typing import (
     Any,
     Dict,
+    Iterable,
     Iterator,
     List,
     Optional,
@@ -165,6 +167,34 @@ class FlumeClient:
         )
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
+        replayable = (
+            data is None
+            or isinstance(data, (str, bytes, bytearray, Mapping, list, tuple))
+            or hasattr(data, "read")
+        )
+        streams = [data] if hasattr(data, "read") else []
+        files = kwargs.get("files")
+        if files is not None:
+            parts: Iterable[Any]
+            if isinstance(files, Mapping):
+                parts = files.values()
+            elif isinstance(files, (list, tuple)):
+                parts = (value for _, value in files)
+            else:
+                parts = ()
+                replayable = False
+            for part in parts:
+                content = part[1] if isinstance(part, tuple) else part
+                if hasattr(content, "read"):
+                    streams.append(content)
+                elif not isinstance(content, (str, bytes, bytearray)):
+                    replayable = False
+        positions = []
+        for stream in streams:
+            try:
+                positions.append((stream, stream.tell()))
+            except (AttributeError, OSError, ValueError):
+                replayable = False
         while True:
             self.auth.ensure_valid()
             with self.auth._refresh_lock:
@@ -200,7 +230,13 @@ class FlumeClient:
                 with self.auth._refresh_lock:
                     if self.auth.token is sent_token:
                         self.auth.refresh()
-                if data is not None or kwargs.get("files") is not None:
+                if replayable:
+                    try:
+                        for stream, position in positions:
+                            stream.seek(position)
+                    except (AttributeError, OSError, ValueError):
+                        replayable = False
+                if not replayable:
                     raise FlumeHTTPError(
                         "Cannot replay the request body", response, envelope
                     )
