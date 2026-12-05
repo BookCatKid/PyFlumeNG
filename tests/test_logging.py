@@ -3,18 +3,18 @@
 import logging
 from importlib import reload
 
-from pyflumeng import data
+from pyflumeng import client
 
 
 def test_import_preserves_application_logging():
     """Importing a module must not change its logger configuration."""
-    logger = logging.getLogger(data.__name__)
+    logger = logging.getLogger(client.__name__)
     previous_level = logger.level
     handler = logging.NullHandler()
     logger.addHandler(handler)
     logger.setLevel(logging.DEBUG)
     try:
-        reload(data)
+        reload(client)
         assert logger.level == logging.DEBUG
         assert logger.handlers == [handler]
     finally:

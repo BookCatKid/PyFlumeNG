@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 import jwt
 import pytest
 
-from pyflumeng import FlumeClient, FlumeData, PersonalAuth, PortalAuth
+from pyflumeng import FlumeClient, PersonalAuth, PortalAuth
 from pyflumeng.constants import (
     API_BASE_URL,
     PORTAL_API_URL,
@@ -175,14 +175,10 @@ def test_client_requests_refresh_expired_tokens(requests_mock, operation):
     auth._decoded_token["exp"] = 0
 
     if operation == "data":
-        data = FlumeData(
-            auth,
-            "meter",
-            "UTC",
-            query_payload={"queries": [{"request_id": "sample"}]},
+        results = FlumeClient(auth).query(
+            "meter", {"queries": [{"request_id": "sample"}]}
         )
-        data.update()
-        assert data.values["sample"] == 2
+        assert results[0]["sample"][0]["value"] == 2
     elif operation == "devices":
         FlumeClient(auth).list_devices()
     elif operation == "leaks":

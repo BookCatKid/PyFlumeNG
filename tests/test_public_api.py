@@ -38,7 +38,7 @@ def test_single_canonical_api():
         assert not hasattr(pyflumeng, name)
     for name in ("portal_query", "list_portal_devices", "raw"):
         assert not hasattr(FlumeClient, name)
-    assert not hasattr(pyflumeng.FlumeData, "update_force")
+    assert not hasattr(pyflumeng, "FlumeData")
     assert issubclass(pyflumeng.FlumeHTTPError, FlumeResponseError)
 
 

@@ -5,7 +5,7 @@
 Early public API correction. **This release intentionally changes interfaces from 1.0.0** and is not a backward-compatible patch under Semantic Versioning.
 
 - Use the canonical `PersonalAuth`, `PortalAuth`, and `FlumeClient` APIs. Remove redundant Portal-prefixed aliases and legacy device, leak, notification, and usage-alert helper classes.
-- Keep `FlumeData` as an explicit usage snapshot with `update()` (no implicit network request). Use `lookback` to configure the current interval and `FlumeClient.query()` for automatically batched queries.
+- Remove the redundant `FlumeData` usage snapshot; use `FlumeClient.query()` or `get_usage_history()` for water usage.
 - Make collection return types consistent (`list_leaks()` returns a list), provide proper mutable mapping models, and expose `FlumeResponseError` at package root.
 - Classify malformed OAuth responses consistently and support `on_token_change` for both authentication methods.
 - Consolidate duplicate payload-builder and resource method names, while retaining the implemented endpoint coverage.

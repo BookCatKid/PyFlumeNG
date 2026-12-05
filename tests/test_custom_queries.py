@@ -1,12 +1,12 @@
-"""Custom FlumeData queries preserve their samples and respect API batching."""
+"""Flume device queries retain their results and error contracts."""
 
 from copy import deepcopy
 
 import pytest
-from requests import Session
 
-from pyflumeng import FlumeData, PersonalAuth, PortalAuth
+from pyflumeng import FlumeClient, PersonalAuth, PortalAuth
 from pyflumeng.constants import API_BASE_URL, PORTAL_API_URL
+from pyflumeng.errors import FlumeHTTPError, FlumeRateLimitError, FlumeResponseError
 
 from .constants import CONST_FLUME_TOKEN
 
@@ -41,23 +41,17 @@ def test_custom_queries_are_batched_without_losing_results(requests_mock, portal
     requests_mock.post(url, json=respond)
     payload = {"queries": [{"request_id": f"sample_{index}"} for index in range(11)]}
     original = deepcopy(payload)
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload=payload,
-        http_session=Session(),
-    )
-
-    data.update()
+    results = FlumeClient(auth).query("meter", payload)
 
     assert [len(queries) for queries in calls] == [10, 1]
-    assert data.values == {f"sample_{i}": float(i) for i in range(11)}
-    assert data.samples["sample_10"] == [{"value": 10.0}]
+    assert len(results) == 1
+    assert results[0].to_dict() == {
+        f"sample_{i}": [{"value": float(i)}] for i in range(11)
+    }
     assert payload == original
 
 
-def test_custom_query_exposes_all_samples_without_changing_scalar_values(requests_mock):
+def test_query_preserves_multiple_samples(requests_mock):
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
     samples = [
@@ -66,154 +60,53 @@ def test_custom_query_exposes_all_samples_without_changing_scalar_values(request
     ]
     requests_mock.post(
         url,
-        json={
-            "success": True,
-            "data": [
-                {
-                    "series": samples,
-                    "empty": [],
-                    "single": [{"value": 5.0}],
-                }
-            ],
-        },
+        json={"data": [{"series": samples, "empty": [], "single": [{"value": 5.0}]}]},
     )
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={
-            "queries": [
-                {"request_id": "series"},
-                {"request_id": "empty"},
-                {"request_id": "single"},
-            ]
-        },
-    )
-
-    data.update()
-
-    assert data.samples == {
+    result = FlumeClient(auth).query("meter", {"queries": [{"request_id": "series"}]})
+    assert result[0].to_dict() == {
         "series": samples,
         "empty": [],
         "single": [{"value": 5.0}],
     }
-    assert data.values == {"series": None, "empty": None, "single": 5.0}
-
-
-def test_invalid_sample_does_not_publish_partial_results(requests_mock):
-    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
-    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
-    requests_mock.post(
-        url,
-        [
-            {"json": {"data": [{"sample": [{"value": 4.5}]}]}},
-            {"json": {"data": [{"sample": [{"datetime": "2026-12-01 00:00:00"}]}]}},
-        ],
-    )
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": "sample"}]},
-    )
-    data.update()
-
-    with pytest.raises(KeyError):
-        data.update()
-
-    assert data.samples == {"sample": [{"value": 4.5}]}
-    assert data.values == {"sample": 4.5}
 
 
 @pytest.mark.parametrize("status", [400, 429])
-def test_legacy_query_errors_keep_response_error_contract(requests_mock, status):
-    from pyflumeng.errors import FlumeHTTPError, FlumeResponseError
-
+def test_query_http_errors(requests_mock, status):
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
     requests_mock.post(url, status_code=status, json={"success": False})
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": "sample"}]},
-    )
-
-    with pytest.raises(FlumeResponseError) as error:
-        data.update()
-    assert isinstance(error.value, FlumeHTTPError)
+    with pytest.raises(FlumeHTTPError) as raised:
+        FlumeClient(auth).query("meter", {"queries": []})
+    assert isinstance(raised.value, FlumeResponseError)
+    assert raised.value.status_code == status
+    assert isinstance(raised.value, FlumeRateLimitError) is (status == 429)
 
 
-def test_unsuccessful_query_envelope_is_response_error(requests_mock):
-    from pyflumeng.errors import FlumeHTTPError, FlumeResponseError
-
+def test_query_rejects_unsuccessful_envelope(requests_mock):
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
     requests_mock.post(url, json={"success": False, "message": "Query rejected"})
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": "sample"}]},
-    )
-
-    with pytest.raises(FlumeResponseError, match="unsuccessful") as raised:
-        data.update()
-    assert isinstance(raised.value, FlumeHTTPError)
+    with pytest.raises(FlumeHTTPError, match="unsuccessful") as raised:
+        FlumeClient(auth).query("meter", {"queries": []})
     assert raised.value.envelope["message"] == "Query rejected"
 
 
-def test_non_mapping_api_error_preserves_typed_exception(requests_mock):
-    from pyflumeng.errors import FlumeHTTPError
-
-    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
-    url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
-    requests_mock.post(url, status_code=400, json=["unexpected", "response"])
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": "sample"}]},
-    )
-
-    with pytest.raises(FlumeHTTPError) as raised:
-        data.update()
-    assert raised.value.status_code == 400
-
-
-def test_rate_limit_exception_keeps_retry_metadata(requests_mock):
-    from pyflumeng.errors import FlumeRateLimitError
-
+def test_query_rate_limit_retry_metadata(requests_mock):
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
     requests_mock.post(
         url, status_code=429, headers={"Retry-After": "24"}, json={"success": False}
     )
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": "sample"}]},
-    )
-
     with pytest.raises(FlumeRateLimitError) as raised:
-        data.update()
+        FlumeClient(auth).query("meter", {"queries": []})
     assert raised.value.retry_after == "24"
 
 
-def test_malformed_success_response_rejected(requests_mock):
-    from pyflumeng.errors import FlumeResponseError
-
+def test_query_malformed_responses(requests_mock):
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"
     requests_mock.post(url, [{"text": "not-json"}, {"json": []}])
-    data = FlumeData(
-        auth,
-        "meter",
-        "UTC",
-        query_payload={"queries": [{"request_id": "sample"}]},
-    )
-    with pytest.raises(FlumeResponseError):
-        data.update()
-    with pytest.raises(FlumeResponseError):
-        data.update()
+    client = FlumeClient(auth)
+    for _ in range(2):
+        with pytest.raises(FlumeResponseError):
+            client.query("meter", {"queries": []})

@@ -2,7 +2,6 @@
 
 from .auth import PersonalAuth, PortalAuth
 from .client import FlumeClient  # noqa: WPS300, F401
-from .data import FlumeData  # noqa: WPS300, F401
 from .errors import (  # noqa: WPS300, F401
     FlumeAuthError,
     FlumeCapabilityError,
@@ -69,11 +68,8 @@ from .semantics import (  # noqa: WPS300, F401
 
 __all__ = [
     "PersonalAuth",
-    "PersonalAuth",
-    "PortalAuth",
     "PortalAuth",
     "FlumeClient",
-    "FlumeData",
     "FlumeModel",
     "FlumeResponse",
     "User",

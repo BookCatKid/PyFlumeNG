@@ -186,17 +186,6 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `raw_response(method: str, path: str, **kwargs: Any) -> Response`
   Call an endpoint and return the underlying Requests response.
 
-### `FlumeData`
-
-Get the latest data and update the states.
-
-- `FlumeData(auth: Union[PersonalAuth, PortalAuth], device_id: ResourceId, device_tz: str, lookback: timedelta = timedelta(minutes=60), http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT, query_payload: Optional[QueryPayload] = None, units: str = CONST_UNIT_OF_MEASUREMENT) -> None`
-  Initialize the data object.
-- `update() -> None`
-  Fetch current data from Flume.
-- `generate_api_query_payload(lookback: timedelta, device_tz: str, units: str = CONST_UNIT_OF_MEASUREMENT) -> QueryPayload`
-  Generate API Query payload to support getting data from Flume API.
-
 ### `RateLimitState`
 
 Track a baseline and the latest server-advertised quota.

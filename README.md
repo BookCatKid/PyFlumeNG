@@ -44,19 +44,9 @@ client.get_current_flow("device_id")
 
 See the [Client guide](docs/client.md), [Notifications](docs/notifications.md), [Usage alerts](docs/usage.md), and [API reference](docs/api-reference.md).
 
-## Usage snapshots
+## Water usage
 
-The distinct `FlumeData` helper computes common usage windows. It never makes a network request during construction. Call `update()` to collect a snapshot:
-
-```python
-from pyflumeng import FlumeData
-
-usage = FlumeData(auth, "device_id", "America/Los_Angeles")
-usage.update()
-print(usage.values["today"])
-```
-
-See [Usage snapshots](docs/data.md).
+Use `get_usage_history()` for typed usage samples, or `query()` to submit multiple Flume queries in one request. Queries are batched automatically when needed. See the [Client guide](docs/client.md).
 
 ## Errors and compatibility
 

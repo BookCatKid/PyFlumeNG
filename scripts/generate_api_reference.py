@@ -15,7 +15,6 @@ OUTPUT = ROOT / "docs" / "api-reference.md"
 PUBLIC_CLASSES = (
     ("pyflumeng/auth.py", ("PersonalAuth", "PortalAuth")),
     ("pyflumeng/client.py", ("FlumeClient",)),
-    ("pyflumeng/data.py", ("FlumeData",)),
     ("pyflumeng/rate_limit.py", ("RateLimitState",)),
 )
 
