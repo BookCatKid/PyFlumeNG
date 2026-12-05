@@ -17,15 +17,19 @@ setuptools.setup(
     packages=setuptools.find_packages(exclude=["tests", "tests.*"]),
     package_data={"pyflumeng": ["py.typed"]},
     include_package_data=True,
-    python_requires=">=3.8",
+    python_requires=">=3.11",
     classifiers=[
         "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Operating System :: OS Independent",
     ],
     license="MIT",
     install_requires=[
         "pyjwt",
         "requests",
-        'backports.zoneinfo; python_version<"3.9"',
     ],
 )
