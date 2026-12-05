@@ -36,8 +36,9 @@ def test_single_canonical_api():
         "FlumeUsageAlertList",
     ):
         assert not hasattr(pyflumeng, name)
-    for name in ("portal_query", "list_portal_devices", "raw", "update_force"):
+    for name in ("portal_query", "list_portal_devices", "raw"):
         assert not hasattr(FlumeClient, name)
+    assert not hasattr(pyflumeng.FlumeData, "update_force")
     assert issubclass(pyflumeng.FlumeHTTPError, FlumeResponseError)
 
 

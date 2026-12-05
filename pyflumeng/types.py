@@ -31,7 +31,7 @@ class QuerySpec(_RequiredQuerySpec, total=False):
 
 
 class QueryPayload(TypedDict):
-    """Payload accepted by the class:`FlumeData` query helper."""
+    """Payload accepted by Flume device queries and the FlumeData snapshot."""
 
     queries: List[QuerySpec]
 
