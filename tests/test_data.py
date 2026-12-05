@@ -49,7 +49,7 @@ class TestFlumeData(unittest.TestCase):
             text=load_fixture("query.json"),
         )
 
-        flume_auth = pyflumeng.FlumeAuth(
+        flume_auth = pyflumeng.PersonalAuth(
             CONST_USERNAME,
             CONST_PASSWORD,
             CONST_CLIENT_ID,
@@ -63,7 +63,6 @@ class TestFlumeData(unittest.TestCase):
             "America/Los_Angeles",
             CONST_SCAN_INTERVAL,
             http_session=Session(),
-            update_on_init=False,
         )
         assert flume.values == {}  # noqa: S101,WPS520
         flume.update()
@@ -107,7 +106,7 @@ class TestFlumeData(unittest.TestCase):
                 }
             ]
         }
-        flume_auth = pyflumeng.FlumeAuth(
+        flume_auth = pyflumeng.PersonalAuth(
             CONST_USERNAME,
             CONST_PASSWORD,
             CONST_CLIENT_ID,
@@ -122,9 +121,8 @@ class TestFlumeData(unittest.TestCase):
             query_payload=custom_payload,
             units="liters",
             http_session=Session(),
-            update_on_init=False,
         )
-        flume.update_force()
+        flume.update()
 
         assert mock.last_request.json() == custom_payload  # noqa: S101
         assert flume.query_payload == custom_payload  # noqa: S101

@@ -20,7 +20,7 @@ from urllib.parse import urljoin
 
 from requests import Response, Session
 
-from .auth import FlumeAuth, FlumePortalAuth
+from .auth import PersonalAuth, PortalAuth
 from .constants import API_BASE_URL, PORTAL_API_URL
 from .errors import (
     FlumeCapabilityError,
@@ -132,18 +132,18 @@ class FlumeClient:
 
     def __init__(
         self,
-        auth: Union[FlumeAuth, FlumePortalAuth],
+        auth: Union[PersonalAuth, PortalAuth],
         http_session: Optional[Session] = None,
         base_url: Optional[str] = None,
         timeout: float = 30,
     ) -> None:
-        self.auth: Union[FlumeAuth, FlumePortalAuth] = auth
+        self.auth: Union[PersonalAuth, PortalAuth] = auth
         auth_session = getattr(auth, "_http_session", None)
         self._http_session: Session = http_session or (
             auth_session if isinstance(auth_session, Session) else Session()
         )
         selected_base_url = (
-            PORTAL_API_URL if isinstance(auth, FlumePortalAuth) else API_BASE_URL
+            PORTAL_API_URL if isinstance(auth, PortalAuth) else API_BASE_URL
         )
         self.base_url: str = (base_url or selected_base_url).rstrip("/")
         self.timeout: float = timeout
@@ -183,6 +183,12 @@ class FlumeClient:
         )
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
+        custom_headers = kwargs.pop("headers", {}) or {}
+        headers = {
+            key: value
+            for key, value in custom_headers.items()
+            if key.lower() != "authorization"
+        }
         positions: List[Tuple[Any, int]] = []
         data_replayable = _track_replayable_body(data, positions)
         files_replayable = _track_replayable_body(kwargs.get("files"), positions)
@@ -191,7 +197,7 @@ class FlumeClient:
             self.auth.ensure_valid()
             with self.auth._refresh_lock:
                 sent_token = self.auth.token
-                request_headers = self.auth.authorization_header
+                request_headers = {**headers, **(self.auth.authorization_header or {})}
             response = self._http_session.request(
                 method.upper(),
                 url,
@@ -415,10 +421,6 @@ class FlumeClient:
     def list_devices(self, **params: JSONValue) -> List[Device]:
         return self.list_all(self._user_path("/devices"), params, Device)
 
-    def list_portal_devices(self, **params: JSONValue) -> List[Device]:
-        """List devices using the user-scoped route with portal auth data."""
-        return self.list_devices(**params)
-
     def get_device(
         self, device_id: ResourceId, **params: JSONValue
     ) -> Optional[Device]:
@@ -429,22 +431,23 @@ class FlumeClient:
             params=params,
         )
 
-    def get_portal_device(
-        self, device_id: ResourceId, **params: JSONValue
-    ) -> Optional[Device]:
-        """Fetch one device using the user-scoped route with portal auth data."""
-        return self.get_device(device_id, **params)
-
     def query(self, device_id: ResourceId, payload: JSONDict) -> List[QueryResult]:
-        return cast(
-            List[QueryResult],
-            self.data(
-                "POST",
-                self._user_path("/devices/{0}/query".format(device_id)),
-                QueryResult,
-                json=payload,
-            ),
-        )
+        """Execute queries in batches supported by the Flume API."""
+        queries = payload.get("queries")
+        path = self._user_path("/devices/{0}/query".format(device_id))
+        if not isinstance(queries, list) or len(queries) <= 10:
+            return cast(
+                List[QueryResult], self.data("POST", path, QueryResult, json=payload)
+            )
+        combined = QueryResult()
+        for offset in range(0, len(queries), 10):
+            chunk = dict(payload)
+            chunk["queries"] = queries[offset : offset + 10]
+            for result in cast(
+                List[QueryResult], self.data("POST", path, QueryResult, json=chunk)
+            ):
+                combined.update(result.to_dict())
+        return [combined]
 
     def get_usage_history(
         self,
@@ -485,22 +488,6 @@ class FlumeClient:
             reverse=sort_direction.upper() == "DESC",
         )
 
-    def portal_query(
-        self, device_id: ResourceId, payload: JSONDict
-    ) -> List[QueryResult]:
-        """Run a portal query, splitting requests at the portal's ten-query limit."""
-        queries = payload.get("queries")
-        if not isinstance(queries, list) or len(queries) <= 10:
-            return self.query(device_id, payload)
-
-        combined = QueryResult()
-        for offset in range(0, len(queries), 10):
-            chunk_payload = dict(payload)
-            chunk_payload["queries"] = queries[offset : offset + 10]
-            for result in self.query(device_id, cast(JSONDict, chunk_payload)):
-                combined.update(result.to_dict())
-        return [combined]
-
     def get_current_flow(self, device_id: ResourceId) -> Optional[CurrentFlow]:
         return self.data_one(
             "GET",
@@ -508,17 +495,9 @@ class FlumeClient:
             CurrentFlow,
         )
 
-    def get_portal_current_flow(self, device_id: ResourceId) -> Optional[CurrentFlow]:
-        """Read current flow using the user-scoped route with portal auth."""
-        return self.get_current_flow(device_id)
-
     # Locations and account mutations.
     def list_locations(self, **params: JSONValue) -> List[Location]:
         return self.list_all(self._user_path("/locations"), params, Location)
-
-    def list_portal_locations(self, **params: JSONValue) -> List[Location]:
-        """List locations using the user-scoped route with portal auth data."""
-        return self.list_locations(**params)
 
     def get_location_profiles(self) -> Optional[LocationProfiles]:
         """Fetch the portal's appliance/profile metadata."""
@@ -529,37 +508,16 @@ class FlumeClient:
             "GET", self._user_path("/locations/{0}".format(location_id)), Location
         )
 
-    def get_portal_location(self, location_id: ResourceId) -> Optional[Location]:
-        """Fetch one location using the user-scoped route with portal auth data."""
-        return self.get_location(location_id)
-
     def create_location(self, payload: JSONDict) -> JSONValue:
         return self.data("POST", self._user_path("/locations"), json=payload)
-
-    def create_portal_location(self, payload: JSONDict) -> JSONValue:
-        """Create a location through the portal's user-scoped route."""
-        self._require_capability("portal_writes")
-        return self.create_location(payload)
 
     def update_location(self, location_id: ResourceId, payload: JSONDict) -> JSONValue:
         return self.data(
             "PATCH", self._user_path("/locations/{0}".format(location_id)), json=payload
         )
 
-    def update_portal_location(
-        self, location_id: ResourceId, payload: JSONDict
-    ) -> JSONValue:
-        """Update a location through the portal's user-scoped route."""
-        self._require_capability("portal_writes")
-        return self.update_location(location_id, payload)
-
     def update_user(self, payload: JSONDict) -> JSONValue:
         return self.data("PATCH", self._user_path(), json=payload)
-
-    def update_portal_user(self, payload: JSONDict) -> JSONValue:
-        """Update the current user through the portal's collection route."""
-        self._require_capability("portal_writes")
-        return self.data("PATCH", "/users/{0}".format(self.auth.user_id), json=payload)
 
     def update_password(self, payload: JSONDict) -> JSONValue:
         return self.data("PATCH", self._user_path("/password"), json=payload)
@@ -570,10 +528,6 @@ class FlumeClient:
     # Notifications, alerts, and rules.
     def list_notifications(self, **params: JSONValue) -> List[Notification]:
         return self.list_all(self._user_path("/notifications"), params, Notification)
-
-    def list_portal_notifications(self, **params: JSONValue) -> List[Notification]:
-        """List notifications using the user-scoped route with portal auth data."""
-        return self.list_notifications(**params)
 
     def get_notification(self, notification_id: ResourceId) -> Optional[Notification]:
         """Return one notification by ID using the collection route.
@@ -593,53 +547,26 @@ class FlumeClient:
             None,
         )
 
-    def get_portal_notification(
-        self, notification_id: ResourceId
-    ) -> Optional[Notification]:
-        """Fetch one notification using the user-scoped route with portal auth."""
-        return self.get_notification(notification_id)
-
     def update_notification(
         self, notification_id: ResourceId, payload: JSONDict
     ) -> JSONValue:
+        self._require_capability("portal_writes")
         return self.data(
             "PATCH",
             self._user_path("/notifications/{0}".format(notification_id)),
             json=payload,
         )
 
-    def update_portal_notification(
-        self,
-        notification_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Update a notification through the portal's user-scoped route."""
-        self._require_capability("portal_writes")
-        return self.update_notification(notification_id, payload)
-
     def delete_notification(self, notification_id: ResourceId) -> JSONValue:
-        return self.data(
-            "DELETE", self._user_path("/notifications/{0}".format(notification_id))
-        )
-
-    def delete_portal_notification(self, notification_id: ResourceId) -> JSONValue:
-        """Delete a notification through the portal's user-scoped route."""
         self._require_capability("portal_writes")
         return self.data(
             "DELETE", self._user_path("/notifications/{0}".format(notification_id))
         )
 
     def set_notification_read(
-        self,
-        notification_id: ResourceId,
-        read: bool = True,
-        portal: bool = True,
+        self, notification_id: ResourceId, read: bool = True
     ) -> JSONValue:
         """Set notification read state using the portal's frontend payload."""
-        if portal:
-            return self.update_portal_notification(
-                notification_id, {"read": bool(read)}
-            )
         return self.update_notification(notification_id, {"read": bool(read)})
 
     def build_notification_usage_query(
@@ -711,15 +638,11 @@ class FlumeClient:
             units=units.upper(),
             duration_minutes=query.duration_minutes,
             average_gpm=average_gpm,
-            values=values,
+            samples=values,
         )
 
     def list_usage_alerts(self, **params: JSONValue) -> List[UsageAlert]:
         return self.list_all(self._user_path("/usage-alerts"), params, UsageAlert)
-
-    def list_usage_alert_history(self, **params: JSONValue) -> List[UsageAlert]:
-        """Return structured triggered usage-alert history from the user feed."""
-        return self.list_usage_alerts(**params)
 
     def list_event_rules(
         self,
@@ -743,14 +666,6 @@ class FlumeClient:
             UsageAlertRule,
         )
 
-    def list_portal_usage_alert_rules(
-        self,
-        device_id: ResourceId,
-        **params: JSONValue,
-    ) -> List[UsageAlertRule]:
-        """List usage rules using the user-scoped route with portal auth data."""
-        return self.list_usage_alert_rules(device_id, **params)
-
     def get_usage_alert_rule(
         self,
         device_id: ResourceId,
@@ -764,14 +679,6 @@ class FlumeClient:
             UsageAlertRule,
         )
 
-    def get_portal_usage_alert_rule(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-    ) -> Optional[UsageAlertRule]:
-        """Fetch one usage rule using the user-scoped route with portal auth."""
-        return self.get_usage_alert_rule(device_id, rule_id)
-
     def create_usage_alert_rule(
         self, device_id: ResourceId, payload: JSONDict
     ) -> JSONValue:
@@ -780,28 +687,6 @@ class FlumeClient:
             "POST",
             self._user_path("/devices/{0}/rules/usage-alerts".format(device_id)),
             json=payload,
-        )
-
-    @staticmethod
-    def build_usage_alert_rule_payload(
-        name: str,
-        flow_rate: float,
-        duration: int,
-        *,
-        notify_every: Optional[int] = None,
-        active: bool = True,
-        shutoff_active: Optional[bool] = None,
-        advanced_low_flow: bool = False,
-    ) -> JSONDict:
-        """Validate and build the customer portal's usage-alert rule payload."""
-        return _build_usage_alert_rule_payload(
-            name,
-            flow_rate,
-            duration,
-            notify_every=notify_every,
-            active=active,
-            shutoff_active=shutoff_active,
-            advanced_low_flow=advanced_low_flow,
         )
 
     def create_usage_alert_rule_configured(
@@ -818,7 +703,7 @@ class FlumeClient:
         """Create a validated custom rule without requiring callers to shape JSON."""
         return self.create_usage_alert_rule(
             device_id,
-            self.build_usage_alert_rule_payload(
+            _build_usage_alert_rule_payload(
                 name,
                 flow_rate,
                 duration,
@@ -827,28 +712,6 @@ class FlumeClient:
                 shutoff_active=shutoff_active,
             ),
         )
-
-    @staticmethod
-    def build_smart_leak_rule_payload(
-        duration: int,
-        *,
-        notify_every: int = 0,
-        active: bool = True,
-    ) -> JSONDict:
-        """Build the restricted edit payload used for Flume's Smart Leak rule."""
-        return _build_smart_leak_rule_payload(
-            duration,
-            notify_every=notify_every,
-            active=active,
-        )
-
-    def create_portal_usage_alert_rule(
-        self,
-        device_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Create a rule through the portal's user-scoped device route."""
-        return self.create_usage_alert_rule(device_id, payload)
 
     def update_usage_alert_rule(
         self,
@@ -881,7 +744,7 @@ class FlumeClient:
         return self.update_usage_alert_rule(
             device_id,
             rule_id,
-            self.build_usage_alert_rule_payload(
+            _build_usage_alert_rule_payload(
                 name,
                 flow_rate,
                 duration,
@@ -904,27 +767,11 @@ class FlumeClient:
         return self.update_usage_alert_rule(
             device_id,
             rule_id,
-            self.build_smart_leak_rule_payload(
+            _build_smart_leak_rule_payload(
                 duration,
                 notify_every=notify_every,
                 active=active,
             ),
-        )
-
-    def update_portal_usage_alert_rule(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Update a rule using the portal service's collection PATCH form."""
-        self._require_capability("portal_writes")
-        return self.data(
-            "PATCH",
-            self._user_path(
-                "/devices/{0}/rules/usage-alerts/{1}".format(device_id, rule_id)
-            ),
-            json=payload,
         )
 
     def delete_usage_alert_rule(
@@ -938,14 +785,6 @@ class FlumeClient:
             ),
         )
 
-    def delete_portal_usage_alert_rule(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-    ) -> JSONValue:
-        """Delete a rule through the portal service's collection route."""
-        return self.delete_usage_alert_rule(device_id, rule_id)
-
     def set_usage_alert_rule_active(
         self,
         device_id: ResourceId,
@@ -956,27 +795,8 @@ class FlumeClient:
             device_id, rule_id, {"active": bool(active)}
         )
 
-    def set_portal_usage_alert_rule_active(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-        active: bool,
-    ) -> JSONValue:
-        """Toggle a rule using the portal service's collection PATCH form."""
-        self._require_capability("portal_writes")
-        return self.update_portal_usage_alert_rule(
-            device_id,
-            rule_id,
-            {"active": bool(active)},
-        )
-
-    def list_leaks(self, device_id: ResourceId) -> Optional[Leak]:
-        return self.data_one(
-            "GET", self._user_path("/devices/{0}/leaks/active".format(device_id)), Leak
-        )
-
-    def list_portal_leaks(self, device_id: ResourceId) -> List[Leak]:
-        """Read active leaks through the portal's user-scoped route."""
+    def list_leaks(self, device_id: ResourceId) -> List[Leak]:
+        """Return all active leaks for the device."""
         return cast(
             List[Leak],
             self.data(
@@ -993,27 +813,11 @@ class FlumeClient:
             Leak,
         )
 
-    def get_portal_leak(
-        self, device_id: ResourceId, leak_id: ResourceId
-    ) -> Optional[Leak]:
-        """Read one active leak through the portal's user-scoped route."""
-        return self.data_one(
-            "GET",
-            self._user_path("/devices/{0}/leaks/{1}".format(device_id, leak_id)),
-            Leak,
-        )
-
     # Budgets and subscriptions.
     def list_budgets(self, device_id: ResourceId, **params: JSONValue) -> List[Budget]:
         return self.list_all(
             self._user_path("/devices/{0}/budgets".format(device_id)), params, Budget
         )
-
-    def list_portal_budgets(
-        self, device_id: ResourceId, **params: JSONValue
-    ) -> List[Budget]:
-        """List budgets using the user-scoped route with portal auth data."""
-        return self.list_budgets(device_id, **params)
 
     def get_budget(
         self, device_id: ResourceId, budget_id: ResourceId
@@ -1024,38 +828,12 @@ class FlumeClient:
             Budget,
         )
 
-    def get_portal_budget(
-        self,
-        device_id: ResourceId,
-        budget_id: ResourceId,
-    ) -> Optional[Budget]:
-        """Fetch one budget using the user-scoped route with portal auth."""
-        return self.get_budget(device_id, budget_id)
-
     def create_budget(self, device_id: ResourceId, payload: JSONDict) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
             "POST",
             self._user_path("/devices/{0}/budgets".format(device_id)),
             json=payload,
-        )
-
-    @staticmethod
-    def build_budget_payload(
-        name: str,
-        budget_type: BudgetPeriod,
-        value: float,
-        *,
-        threshold_percentages: Sequence[float] = (75, 100),
-        recur_multiplier: int = 1,
-    ) -> JSONDict:
-        """Build a budget, converting portal percentages to absolute thresholds."""
-        return _build_budget_payload(
-            name,
-            budget_type,
-            value,
-            threshold_percentages=threshold_percentages,
-            recur_multiplier=recur_multiplier,
         )
 
     def create_budget_configured(
@@ -1071,7 +849,7 @@ class FlumeClient:
         """Create a budget from user-facing portal percentage thresholds."""
         return self.create_budget(
             device_id,
-            self.build_budget_payload(
+            _build_budget_payload(
                 name,
                 budget_type,
                 value,
@@ -1079,12 +857,6 @@ class FlumeClient:
                 recur_multiplier=recur_multiplier,
             ),
         )
-
-    def create_portal_budget(
-        self, device_id: ResourceId, payload: JSONDict
-    ) -> JSONValue:
-        """Create a budget through the portal's user-scoped device route."""
-        return self.create_budget(device_id, payload)
 
     def update_budget(
         self,
@@ -1114,7 +886,7 @@ class FlumeClient:
         return self.update_budget(
             device_id,
             budget_id,
-            self.build_budget_payload(
+            _build_budget_payload(
                 name,
                 budget_type,
                 value,
@@ -1123,27 +895,12 @@ class FlumeClient:
             ),
         )
 
-    def update_portal_budget(
-        self,
-        device_id: ResourceId,
-        budget_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Update a budget using the portal service's collection PATCH form."""
-        return self.update_budget(device_id, budget_id, payload)
-
     def delete_budget(self, device_id: ResourceId, budget_id: ResourceId) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
             "DELETE",
             self._user_path("/devices/{0}/budgets/{1}".format(device_id, budget_id)),
         )
-
-    def delete_portal_budget(
-        self, device_id: ResourceId, budget_id: ResourceId
-    ) -> JSONValue:
-        """Delete a budget using the portal service's collection route."""
-        return self.delete_budget(device_id, budget_id)
 
     def list_subscriptions(self, **params: JSONValue) -> List[Subscription]:
         return self.list_all(self._user_path("/subscriptions"), params, Subscription)
@@ -1166,22 +923,12 @@ class FlumeClient:
             if subscription.emergency_contact
         ]
 
-    def list_portal_subscriptions(self, **params: JSONValue) -> List[Subscription]:
-        """List subscriptions using the user-scoped route with portal auth data."""
-        return self.list_subscriptions(**params)
-
     def get_subscription(self, subscription_id: ResourceId) -> Optional[Subscription]:
         return self.data_one(
             "GET",
             self._user_path("/subscriptions/{0}".format(subscription_id)),
             Subscription,
         )
-
-    def get_portal_subscription(
-        self, subscription_id: ResourceId
-    ) -> Optional[Subscription]:
-        """Fetch a subscription using the user-scoped route with portal auth."""
-        return self.get_subscription(subscription_id)
 
     def create_location_subscription(
         self,
@@ -1206,14 +953,6 @@ class FlumeClient:
             location_id,
             _build_emergency_contact_payload(contact_name, email_address),
         )
-
-    def create_portal_subscription(
-        self,
-        location_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Create a subscription through the portal's user-scoped location route."""
-        return self.create_location_subscription(location_id, payload)
 
     def update_subscription(
         self, subscription_id: ResourceId, payload: JSONDict
@@ -1256,14 +995,6 @@ class FlumeClient:
             _build_emergency_contact_payload(contact_name, email_address),
         )
 
-    def update_portal_subscription(
-        self,
-        subscription_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Update a subscription through the portal's collection PATCH form."""
-        return self.update_subscription(subscription_id, payload)
-
     def delete_subscription(self, subscription_id: ResourceId) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1272,10 +1003,6 @@ class FlumeClient:
 
     def delete_emergency_contact(self, subscription_id: ResourceId) -> JSONValue:
         """Delete an emergency contact through its subscription resource."""
-        return self.delete_subscription(subscription_id)
-
-    def delete_portal_subscription(self, subscription_id: ResourceId) -> JSONValue:
-        """Delete a subscription through the portal's collection route."""
         return self.delete_subscription(subscription_id)
 
     def create_stripe_portal(self, return_url: str) -> JSONValue:
@@ -1314,22 +1041,6 @@ class FlumeClient:
             DoNotAlertSchedule,
         )
 
-    def list_portal_do_not_alert_schedules(
-        self,
-        device_id: ResourceId,
-        **params: JSONValue,
-    ) -> List[DoNotAlertSchedule]:
-        """List DNA schedules through the portal's user-scoped route."""
-        return self.list_do_not_alert_schedules(device_id, **params)
-
-    def get_portal_do_not_alert_schedule(
-        self,
-        device_id: ResourceId,
-        schedule_id: ResourceId,
-    ) -> Optional[DoNotAlertSchedule]:
-        """Fetch one DNA schedule using the portal-compatible user route."""
-        return self.get_do_not_alert_schedule(device_id, schedule_id)
-
     def create_do_not_alert_schedule(
         self,
         device_id: ResourceId,
@@ -1340,28 +1051,6 @@ class FlumeClient:
             "POST",
             self._user_path("/devices/{0}/do-not-alert-schedules".format(device_id)),
             json=payload,
-        )
-
-    @staticmethod
-    def build_do_not_alert_schedule_payload(
-        name: str,
-        start_time: str,
-        end_time: str,
-        weekdays: Sequence[Union[str, DoNotAlertWeekday]],
-        *,
-        interval: int = 1,
-        description: str = "",
-        span_types: Optional[Sequence[str]] = None,
-    ) -> JSONDict:
-        """Validate and build the weekly schedule model submitted by the portal."""
-        return _build_do_not_alert_schedule_payload(
-            name,
-            start_time,
-            end_time,
-            weekdays,
-            interval=interval,
-            description=description,
-            span_types=span_types,
         )
 
     def create_do_not_alert_schedule_configured(
@@ -1379,7 +1068,7 @@ class FlumeClient:
         """Create a validated weekly Do Not Alert schedule."""
         return self.create_do_not_alert_schedule(
             device_id,
-            self.build_do_not_alert_schedule_payload(
+            _build_do_not_alert_schedule_payload(
                 name,
                 start_time,
                 end_time,
@@ -1389,14 +1078,6 @@ class FlumeClient:
                 span_types=span_types,
             ),
         )
-
-    def create_portal_do_not_alert_schedule(
-        self,
-        device_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Create a DNA schedule using the portal payload."""
-        return self.create_do_not_alert_schedule(device_id, payload)
 
     def update_do_not_alert_schedule(
         self,
@@ -1430,7 +1111,7 @@ class FlumeClient:
         return self.update_do_not_alert_schedule(
             device_id,
             schedule_id,
-            self.build_do_not_alert_schedule_payload(
+            _build_do_not_alert_schedule_payload(
                 name,
                 start_time,
                 end_time,
@@ -1440,15 +1121,6 @@ class FlumeClient:
                 span_types=span_types,
             ),
         )
-
-    def update_portal_do_not_alert_schedule(
-        self,
-        device_id: ResourceId,
-        schedule_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Update a DNA schedule using the portal collection PATCH form."""
-        return self.update_do_not_alert_schedule(device_id, schedule_id, payload)
 
     def delete_do_not_alert_schedule(
         self,
@@ -1462,14 +1134,6 @@ class FlumeClient:
                 "/devices/{0}/do-not-alert-schedules/{1}".format(device_id, schedule_id)
             ),
         )
-
-    def delete_portal_do_not_alert_schedule(
-        self,
-        device_id: ResourceId,
-        schedule_id: ResourceId,
-    ) -> JSONValue:
-        """Delete a DNA schedule using the portal collection route."""
-        return self.delete_do_not_alert_schedule(device_id, schedule_id)
 
     def update_rule_schedules(
         self,
@@ -1538,14 +1202,6 @@ class FlumeClient:
             LocationAccess,
         )
 
-    def list_portal_location_access(
-        self,
-        location_id: ResourceId,
-        **params: JSONValue,
-    ) -> List[LocationAccess]:
-        """List sharing records using the user-scoped route with portal auth."""
-        return self.list_location_access(location_id, **params)
-
     def get_location_access(
         self,
         location_id: ResourceId,
@@ -1556,14 +1212,6 @@ class FlumeClient:
             self._user_path("/locations/{0}/access/{1}".format(location_id, access_id)),
             LocationAccess,
         )
-
-    def get_portal_location_access(
-        self,
-        location_id: ResourceId,
-        access_id: ResourceId,
-    ) -> Optional[LocationAccess]:
-        """Fetch a sharing record using the user-scoped route with portal auth."""
-        return self.get_location_access(location_id, access_id)
 
     def grant_location_access(
         self, location_id: ResourceId, payload: JSONDict
@@ -1580,14 +1228,6 @@ class FlumeClient:
         if not email_address or "@" not in email_address:
             raise ValueError("email_address must look like an email address")
         return self.grant_location_access(location_id, {"email_address": email_address})
-
-    def grant_portal_location_access(
-        self,
-        location_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        """Grant sharing access through the portal's user-scoped location route."""
-        return self.grant_location_access(location_id, payload)
 
     def revoke_location_access(
         self,
@@ -1606,29 +1246,9 @@ class FlumeClient:
         """Revoke a shared-access record."""
         return self.revoke_location_access(location_id, access_id)
 
-    def revoke_portal_location_access(
-        self,
-        location_id: ResourceId,
-        access_id: ResourceId,
-    ) -> JSONValue:
-        """Revoke sharing access through the portal's user-scoped route."""
-        return self.revoke_location_access(location_id, access_id)
-
     def list_integrations(
         self, device_id: ResourceId, **params: JSONValue
     ) -> List[Integration]:
-        return self.list_all(
-            self._user_path("/devices/{0}/integrations".format(device_id)),
-            params,
-            Integration,
-        )
-
-    def list_portal_integrations(
-        self,
-        device_id: ResourceId,
-        **params: JSONValue,
-    ) -> List[Integration]:
-        """List integrations through the portal's user-scoped route."""
         return self.list_all(
             self._user_path("/devices/{0}/integrations".format(device_id)),
             params,
@@ -1648,36 +1268,7 @@ class FlumeClient:
             Integration,
         )
 
-    def get_portal_integration(
-        self,
-        device_id: ResourceId,
-        integration_id: ResourceId,
-    ) -> Optional[Integration]:
-        return self.data_one(
-            "GET",
-            self._user_path(
-                "/devices/{0}/integrations/{1}".format(device_id, integration_id)
-            ),
-            Integration,
-        )
-
     def command_integration(
-        self,
-        device_id: ResourceId,
-        integration_id: ResourceId,
-        state: JSONValue,
-    ) -> JSONValue:
-        return self.data(
-            "POST",
-            self._user_path(
-                "/devices/{0}/integrations/{1}/command".format(
-                    device_id, integration_id
-                )
-            ),
-            json={"state": state},
-        )
-
-    def command_portal_integration(
         self,
         device_id: ResourceId,
         integration_id: ResourceId,
@@ -1708,38 +1299,14 @@ class FlumeClient:
             json={},
         )
 
-    def refresh_portal_integration(
-        self,
-        device_id: ResourceId,
-        integration_id: ResourceId,
-    ) -> JSONValue:
-        return self.data(
-            "POST",
-            self._user_path(
-                "/devices/{0}/integrations/{1}/refresh".format(
-                    device_id, integration_id
-                )
-            ),
-            json={},
-        )
-
     def delete_integration(
-        self, device_id: ResourceId, integration_id: ResourceId
-    ) -> JSONValue:
-        return self.data(
-            "DELETE",
-            self._user_path(
-                "/devices/{0}/integrations/{1}".format(device_id, integration_id)
-            ),
-        )
-
-    def unlink_portal_integration(
         self,
         device_id: ResourceId,
         integration_id: Optional[ResourceId] = None,
+        *,
         payload: Optional[JSONDict] = None,
     ) -> JSONValue:
-        """Unlink an integration using the portal's collection DELETE form."""
+        """Unlink an integration using the item or collection route."""
         path = self._user_path("/devices/{0}/integrations".format(device_id))
         if integration_id is not None:
             path += "/{0}".format(integration_id)
@@ -1801,15 +1368,6 @@ class FlumeClient:
     ) -> JSONValue:
         """Set a span's type using the portal's exact payload shape."""
         return self.update_span(device_id, span_id, {"type": span_type})
-
-    def relabel_span(
-        self,
-        device_id: ResourceId,
-        span_id: ResourceId,
-        span_type: str,
-    ) -> JSONValue:
-        """Relabel a disaggregation span using the portal's PATCH `{type}` payload."""
-        return self.update_span_type(device_id, span_id, span_type)
 
     def list_span_types(
         self, location_id: ResourceId, **params: JSONValue
@@ -1970,13 +1528,7 @@ class FlumeClient:
             json=payload,
         )
 
-    def submit_device_feedback(
-        self, device_id: ResourceId, payload: JSONDict
-    ) -> JSONValue:
-        """Submit device feedback through the portal route."""
-        return self.submit_feedback(device_id, payload)
-
-    def get_meter_accuracy(self, device_id: ResourceId) -> List[AccuracyResult]:
+    def list_meter_accuracy(self, device_id: ResourceId) -> List[AccuracyResult]:
         return cast(
             List[AccuracyResult],
             self.data(
@@ -1985,10 +1537,6 @@ class FlumeClient:
                 AccuracyResult,
             ),
         )
-
-    def check_meter_accuracy(self, device_id: ResourceId) -> List[AccuracyResult]:
-        """Return the typed meter-accuracy precheck shown by the portal."""
-        return self.get_meter_accuracy(device_id)
 
     def submit_meter_accuracy(
         self, device_id: ResourceId, payload: JSONDict
@@ -2073,35 +1621,19 @@ class FlumeClient:
             PurchaseOption,
         )
 
-    def get_purchase_options(self, device_id: ResourceId) -> List[PurchaseOption]:
-        """Fetch device purchase options through the portal route."""
-        return self.list_purchase_options(device_id)
-
     def list_pro_services(self, **params: JSONValue) -> List[ProService]:
         return self.list_all("/pro-services", params, ProService)
 
     def list_insurers(self, **params: JSONValue) -> List[Insurer]:
         return self.list_all("/insurers", params, Insurer)
 
-    def list_portal_insurers(self, **params: JSONValue) -> List[Insurer]:
-        """List insurers through the portal root route."""
-        return self.list_all("/insurers", params, Insurer)
-
     def list_clients(self, **params: JSONValue) -> List[ApiClient]:
         return self.list_all(self._user_path("/clients"), params, ApiClient)
-
-    def list_portal_clients(self, **params: JSONValue) -> List[ApiClient]:
-        """List API clients through the portal's user-scoped route."""
-        return self.list_clients(**params)
 
     def create_client(self, payload: Optional[JSONDict] = None) -> JSONValue:
         return self.data("POST", self._user_path("/clients"), json=payload or {})
 
-    def generate_api_client(self) -> JSONValue:
-        """Generate a portal API client using the portal's empty payload."""
-        return self.create_client({})
-
-    def get_contact_info(self, **params: JSONValue) -> List[Contact]:
+    def list_contacts(self, **params: JSONValue) -> List[Contact]:
         return self.list_all("/contacts", params, Contact)
 
     @staticmethod
@@ -2110,10 +1642,6 @@ class FlumeClient:
         if value.startswith("data:") and "," in value:
             return value.split(",", 1)[1]
         return value
-
-    def raw(self, method: str, path: str, **kwargs: Any) -> JSONDict:
-        """Call any current or future Flume endpoint without a new wrapper."""
-        return self.request(method, path, **kwargs)
 
     def raw_response(self, method: str, path: str, **kwargs: Any) -> Response:
         """Call an endpoint and return the underlying Requests response."""

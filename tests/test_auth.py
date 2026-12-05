@@ -43,7 +43,7 @@ class TestFlumeAuth(unittest.TestCase):
             pyflumeng.constants.URL_OAUTH_TOKEN,
             text=load_fixture(CONST_TOKEN_FILE),
         )
-        auth = pyflumeng.FlumeAuth(
+        auth = pyflumeng.PersonalAuth(
             CONST_USERNAME,
             CONST_PASSWORD,
             CONST_CLIENT_ID,
@@ -82,6 +82,6 @@ class TestFlumeAuth(unittest.TestCase):
             text=load_fixture(CONST_TOKEN_FILE),
         )
 
-        auth = pyflumeng.FlumePortalAuth(CONST_USERNAME, CONST_PASSWORD)
+        auth = pyflumeng.PortalAuth(CONST_USERNAME, CONST_PASSWORD)
         assert auth.user_id == CONST_USER_ID  # noqa: S101
         assert auth.authorization_header["authorization"].startswith("Bearer ")

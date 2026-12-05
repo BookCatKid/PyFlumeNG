@@ -13,13 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "api-reference.md"
 
 PUBLIC_CLASSES = (
-    ("pyflumeng/auth.py", ("FlumeAuth", "FlumePortalAuth")),
+    ("pyflumeng/auth.py", ("PersonalAuth", "PortalAuth")),
     ("pyflumeng/client.py", ("FlumeClient",)),
     ("pyflumeng/data.py", ("FlumeData",)),
-    ("pyflumeng/devices.py", ("FlumeDeviceList",)),
-    ("pyflumeng/leak.py", ("FlumeLeakList",)),
-    ("pyflumeng/notifications.py", ("FlumeNotificationList",)),
-    ("pyflumeng/usage.py", ("FlumeUsageAlertList",)),
     ("pyflumeng/rate_limit.py", ("RateLimitState",)),
 )
 

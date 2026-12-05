@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from requests import Session
 
-from pyflumeng import FlumeAuth, FlumeData, FlumePortalAuth
+from pyflumeng import FlumeData, PersonalAuth, PortalAuth
 from pyflumeng.constants import API_BASE_URL, PORTAL_API_URL
 
 from .constants import CONST_FLUME_TOKEN
@@ -26,9 +26,9 @@ def test_default_query_units_are_configurable():
 @pytest.mark.parametrize("portal", [False, True])
 def test_legacy_update_does_not_delay_requests(requests_mock, portal):
     auth = (
-        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
         if portal
-        else FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        else PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     )
     base = PORTAL_API_URL if portal else API_BASE_URL
     url = f"{base}/users/{auth.user_id}/devices/meter/query"
@@ -46,8 +46,7 @@ def test_legacy_update_does_not_delay_requests(requests_mock, portal):
         auth,
         "meter",
         "UTC",
-        scan_interval=timedelta(minutes=1),
-        update_on_init=False,
+        lookback=timedelta(minutes=1),
         http_session=Session(),
         units="liters",
     )
@@ -55,7 +54,7 @@ def test_legacy_update_does_not_delay_requests(requests_mock, portal):
     with patch("time.sleep", side_effect=AssertionError("Unexpected polling delay")):
         for _ in range(3):
             data.update()
-        data.update_force()
+        data.update()
 
     assert requests_mock.call_count == 4
     assert data.values == {key: 1.5 for key in expected_ids}
@@ -72,9 +71,8 @@ def test_invalid_default_units_rejected_locally(unit):
 
     with pytest.raises(ValueError, match="Unsupported Flume unit"):
         FlumeData(
-            FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN),
+            PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN),
             "meter",
             "UTC",
             units=unit,
-            update_on_init=False,
         )

@@ -1,12 +1,6 @@
 # PyFlumeNG
 
-PyFlumeNG is a fork and superset of PyFlume. It uses the dedicated `pyflumeng`
-import package and retains the legacy helpers while adding the customer-portal OAuth flow,
-portal write operations, typed resource models, pagination, response/error
-handling, rate-limit state, and the endpoint surface used by Flume's customer
-portal.
-
-Install PyFlumeNG from PyPI:
+Synchronous typed Python client for Flume's documented Personal API and customer-portal API. Requires Python 3.11+.
 
 ```bash
 pip install PyFlumeNG
@@ -14,135 +8,60 @@ pip install PyFlumeNG
 
 ## Authentication
 
-PyFlumeNG supports two ways to obtain a Flume bearer token. They are not tied
-to separate sets of read helpers: ordinary reads such as devices,
-notifications, leaks, usage alerts, and queries can be used with either auth
-object. The main difference is how the token is obtained and what scopes Flume
-grants it.
-
-| Auth class | Credentials | Best fit | Portal-only writes |
-| --- | --- | --- | --- |
-| `PersonalAuth` / `FlumeAuth` | Email, password, API client ID, API client secret | Flume's documented Personal API flow | No |
-| `PortalAuth` / `FlumePortalAuth` | Email and password | Customer-portal flow and code that needs the portal's broader token | Yes |
-
-`PersonalAuth` and `FlumeAuth` are the same class. Use them when you want the
-documented Personal API password-grant flow with credentials generated from
-Flume's API Access settings:
+Use `PersonalAuth` with credentials generated in Flume's API Access settings:
 
 ```python
-import pyflumeng
+from pyflumeng import FlumeClient, PersonalAuth
 
-auth = pyflumeng.PersonalAuth(
-    username="your_email",
-    password="your_password",
-    client_id="your_client_id",
-    client_secret="your_client_secret",
-)
-client = pyflumeng.FlumeClient(auth)
+auth = PersonalAuth("email", "password", "client_id", "client_secret")
+client = FlumeClient(auth)
+devices = client.list_devices()
 ```
 
-`PortalAuth` and `FlumePortalAuth` are the same class. This flow uses the same
-customer-portal OAuth path as Flume's web app and needs only the account
-credentials:
+For customer-portal capabilities (including rules, budgets, schedules, and subscriptions), use `PortalAuth`:
 
 ```python
-import pyflumeng
+from pyflumeng import FlumeClient, PortalAuth
 
-auth = pyflumeng.PortalAuth(
-    username="your_email",
-    password="your_password",
-)
-client = pyflumeng.FlumeClient(auth)
+client = FlumeClient(PortalAuth("email", "password"))
+rules = client.list_usage_alert_rules("device_id")
 ```
 
-You can use that `PortalAuth` object for normal reads too. For example,
-`client.list_notifications()`, `FlumeNotificationList(auth)`,
-`client.list_devices()`, and `FlumeData(...)` all accept it. Portal auth becomes
-required when an operation needs a scope that Flume does not grant to a normal
-Personal API token, including the portal usage-alert rule write routes.
+Both auth modes work with normal user-scoped reads. Authentication happens during construction; do not call `retrieve_token()` again afterward. Both auth constructors accept `flume_token` to restore a token pair and `on_token_change` for persistent storage. See [Authentication](docs/auth.md).
 
-See [Authentication](docs/auth.md) for the full distinction, including which
-auth mode to choose and how the legacy helpers behave.
+## Client API
 
-## Typed API
-
-Named resource methods return typed models. For example:
+`FlumeClient` has one method per operation, irrespective of auth mode. `list_*` methods return lists; individual `get_*` methods return a model or `None`. `list_leaks()` returns every active leak. Models implement `MutableMapping`, expose typed attributes for known fields, preserve unknown API fields, and serialize to JSON-compatible values through `to_dict()`.
 
 ```python
-user = client.get_user()  # Optional[User]
-devices = client.list_devices()  # list[Device]
-rules = client.list_usage_alert_rules("device")  # list[UsageAlertRule]
-accuracy = client.get_meter_accuracy("device")  # list[AccuracyResult]
+client.list_devices()
+client.list_notifications()
+client.list_leaks("device_id")
+client.get_current_flow("device_id")
 ```
 
-Models expose known API fields to type checkers and IDEs while remaining
-forward-compatible with Flume additions. Unknown response fields remain
-available as attributes or mapping keys and are preserved by `to_dict()`.
+`query()` automatically batches more than ten device queries. `request()` returns an unparsed API envelope, `response()` returns a typed envelope, and `raw_response()` returns the underlying Requests response. `client.rate_limit` tracks server-provided quota headers.
 
-Higher-level typed helpers are available for common dashboard data as well:
-`get_usage_history()` retrieves bucketed historical samples, including optional
-appliance usage, and `get_usage_breakdown()` combines classified spans with a whole-window SUM query,
-rolls raw irrigation into Outdoor, derives Indoor as the unclassified residual,
-and returns category usage/percentages. `Budget` exposes `used`, `target`,
-`remaining`, `percentage_used`, and `is_over_budget` progress properties.
-Portal semantic helpers additionally cover notification preference bitmasks
-without dropping unknown bits, structured usage-alert history, AVG notification
-detail, validated usage-rule/Smart-Leak and Do Not Alert payloads, and
-percentage-based budget configuration.
+See the [Client guide](docs/client.md), [Notifications](docs/notifications.md), [Usage alerts](docs/usage.md), and [API reference](docs/api-reference.md).
 
-Custom usage-alert validation includes the live API rule that repeat
-notifications must be at least twice the alert duration. If callers omit
-`notify_every`, PyFlumeNG uses the safe minimum `2 * duration` automatically.
+## Usage snapshots
 
-`pyflumeng` ships a `py.typed` marker so installed type checkers can consume the
-package annotations. The complete method signatures and model fields are in the
-[generated API reference](docs/api-reference.md).
+The distinct `FlumeData` helper computes common usage windows. It never makes a network request during construction. Call `update()` to collect a snapshot:
 
-## Endpoint coverage
+```python
+from pyflumeng import FlumeData
 
-`FlumeClient` includes the documented Personal API plus portal-discovered
-routes for users, devices, current flow and queries, locations and location
-profiles, notifications, usage alerts and rules, do-not-alert schedules,
-budgets, subscriptions, emergency contacts, shared location access,
-integrations and shutoff valves, spans and span types, feedback, meter
-accuracy, support conversations, purchase options, insurers, professional
-services, API clients, contacts, and subscription/Stripe portal operations.
-
-List helpers follow Flume pagination and return all pages. `response()` exposes
-the complete typed response envelope when pagination or metadata matters, and
-`raw()` remains an escape hatch for routes added by Flume after this release.
-See the [FlumeClient guide](docs/client.md) for the main interface.
-
-Customer-portal responses have been observed advertising a 72,000-request
-quota through `X-RateLimit-Limit`. The accompanying reset epoch varies between
-live requests and should not be treated as a fixed midnight reset.
-`FlumeClient.rate_limit` tracks the live server-reported limit, remaining
-requests, reset time, and `Retry-After` value so frequent pollers can budget
-requests from the current quota state. See
-[Authentication](docs/auth.md) for details.
-
-## Legacy helpers
-
-The original helper classes remain available and typed:
-
-- [Data retrieval](docs/data.md)
-- [Devices](docs/devices.md)
-- [Leak alerts](docs/leak.md)
-- [Notifications](docs/notifications.md)
-- [Usage alerts](docs/usage.md)
-
-## Examples
-
-The [examples](examples/README.md) include an interactive portal utility that
-lists usage-alert rules and explicitly enables or disables the selected rule.
-
-## Development
-
-The API reference is generated from source signatures and model annotations:
-
-```bash
-python scripts/generate_api_reference.py
-python scripts/generate_api_reference.py --check
+usage = FlumeData(auth, "device_id", "America/Los_Angeles")
+usage.update()
+print(usage.values["today"])
 ```
 
-`tox` runs the tests, mypy, generated-reference check, and bytecode compilation.
+See [Usage snapshots](docs/data.md).
+
+## Errors and compatibility
+
+Catch `FlumeError` for library errors; `FlumeAuthError` for invalid credentials, `FlumeHTTPError` for failed API requests, `FlumeRateLimitError` for HTTP 429, and `FlumeResponseError` for malformed responses. These exceptions are available at the package root.
+
+The public Python API is versioned by PyFlumeNG. Flume's servers and undocumented Portal endpoints may change independently; see the [changelog](CHANGELOG.md).
+
+The [examples](examples/README.md) include explicit Portal rule management. Run `tox` to execute tests, formatting, type checking, and documentation validation.

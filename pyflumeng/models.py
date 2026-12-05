@@ -5,6 +5,7 @@ fields over time, so known fields get typed/defaulted while every unrecognised
 field is retained in the model and included by :meth:`to_dict`.
 """
 
+from collections.abc import MutableMapping
 from copy import deepcopy
 from datetime import datetime
 from math import floor
@@ -14,8 +15,6 @@ from typing import (
     ClassVar,
     Dict,
     Generic,
-    ItemsView,
-    KeysView,
     List,
     Mapping,
     Optional,
@@ -39,12 +38,13 @@ ResponseT = TypeVar("ResponseT")
 ModelFactory = Callable[[Mapping[str, Any]], "FlumeModel"]
 
 
-class FlumeModel:
+class FlumeModel(MutableMapping[str, Any]):
     """Open resource model compatible with both attributes and mappings."""
 
     defaults: ClassVar[Dict[str, Any]] = {}
     nested: ClassVar[Dict[str, ModelFactory]] = {}
     _present_fields: Set[str]
+    _extra_fields: Dict[str, Any]
 
     def __init__(
         self,
@@ -54,6 +54,7 @@ class FlumeModel:
         source = dict(value or {})
         source.update(fields)
         object.__setattr__(self, "_present_fields", set(source))
+        object.__setattr__(self, "_extra_fields", {})
         for key, default in self.defaults.items():
             object.__setattr__(self, key, deepcopy(default))
         for key, item in source.items():
@@ -68,7 +69,10 @@ class FlumeModel:
                 ]
             elif isinstance(value, Mapping):
                 value = model(value)
-        object.__setattr__(self, key, value)
+        if not key.startswith("_") and callable(getattr(type(self), key, None)):
+            self._extra_fields[key] = value
+        else:
+            object.__setattr__(self, key, value)
         if key.startswith("_"):
             return
         present_fields = self.__dict__.get("_present_fields")
@@ -76,24 +80,38 @@ class FlumeModel:
             present_fields.add(key)
 
     def __getitem__(self, key: str) -> Any:
-        return getattr(self, key)
+        if key not in self._present_fields:
+            raise KeyError(key)
+        return (
+            self._extra_fields[key] if key in self._extra_fields else self.__dict__[key]
+        )
 
     def __setitem__(self, key: str, value: Any) -> None:
         setattr(self, key, value)
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return getattr(self, key, default)
+    def __delitem__(self, key: str) -> None:
+        if key not in self._present_fields:
+            raise KeyError(key)
+        self._present_fields.remove(key)
+        if key in self._extra_fields:
+            del self._extra_fields[key]
+        elif key in type(self).defaults:
+            object.__setattr__(self, key, deepcopy(type(self).defaults[key]))
+        else:
+            object.__delattr__(self, key)
+
+    def __iter__(self):
+        return iter(self.to_dict())
+
+    def __len__(self) -> int:
+        return len(self._present_fields)
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, FlumeModel):
             return self.to_dict() == other.to_dict()
+        if isinstance(other, Mapping):
+            return self.to_dict() == dict(other)
         return NotImplemented
-
-    def keys(self) -> KeysView[str]:
-        return self.to_dict().keys()
-
-    def items(self) -> ItemsView[str, JSONValue]:
-        return self.to_dict().items()
 
     def to_dict(self) -> JSONDict:
         result: Dict[str, Any] = {}
@@ -109,13 +127,9 @@ class FlumeModel:
                     for item in value
                 ]
             result[key] = deepcopy(value)
+        for key, value in self._extra_fields.items():
+            result[key] = deepcopy(value)
         return cast(JSONDict, result)
-
-    def update(self: ModelT, values: Mapping[str, Any]) -> ModelT:
-        """Update model fields from a mapping and return the model."""
-        for key, value in values.items():
-            setattr(self, key, value)
-        return self
 
     def __repr__(self) -> str:
         return "{0}({1!r})".format(type(self).__name__, self.to_dict())
@@ -580,7 +594,7 @@ class NotificationUsageDetail(FlumeModel):
     units: str
     duration_minutes: Optional[float]
     average_gpm: Optional[float]
-    values: List[float]
+    samples: List[float]
 
     defaults = {
         "notification_id": None,
@@ -593,7 +607,7 @@ class NotificationUsageDetail(FlumeModel):
         "units": "GALLONS",
         "duration_minutes": None,
         "average_gpm": None,
-        "values": [],
+        "samples": [],
     }
 
 

@@ -1,0 +1,156 @@
+"""Public API contracts shared by Personal and Portal authentication."""
+
+from collections.abc import MutableMapping
+from urllib.parse import parse_qs
+
+import pytest
+
+import pyflumeng
+from pyflumeng import (
+    Device,
+    FlumeClient,
+    FlumeResponseError,
+    NotificationUsageDetail,
+    PersonalAuth,
+    PortalAuth,
+)
+from pyflumeng.constants import (
+    API_BASE_URL,
+    PORTAL_API_URL,
+    PORTAL_OAUTH_AUTHORIZE_URL,
+    PORTAL_OAUTH_TOKEN_URL,
+    PORTAL_REDIRECT_URI,
+    URL_OAUTH_TOKEN,
+)
+
+from .constants import CONST_FLUME_TOKEN
+
+
+def test_single_canonical_api():
+    for name in (
+        "FlumeAuth",
+        "FlumePortalAuth",
+        "FlumeDeviceList",
+        "FlumeLeakList",
+        "FlumeNotificationList",
+        "FlumeUsageAlertList",
+    ):
+        assert not hasattr(pyflumeng, name)
+    for name in ("portal_query", "list_portal_devices", "raw", "update_force"):
+        assert not hasattr(FlumeClient, name)
+    assert issubclass(pyflumeng.FlumeHTTPError, FlumeResponseError)
+
+
+def test_models_are_mutable_mappings():
+    device = Device({"id": "sensor", "location": {"name": "Home"}})
+    assert isinstance(device, MutableMapping)
+    assert len(device) == 2
+    assert device == {"id": "sensor", "location": {"name": "Home"}}
+    assert list(device) == ["id", "location"]
+    assert device["location"].name == "Home"
+    assert device.to_dict()["location"] == {"name": "Home"}
+    with pytest.raises(KeyError):
+        device["missing"]
+    device.update({"location": {"name": "Office"}, "new": 3})
+    assert device.location.name == "Office"
+    del device["location"]
+    assert device.location is None
+    assert "location" not in device
+    del device["new"]
+    with pytest.raises(KeyError):
+        del device["new"]
+
+
+def test_fields_named_like_mapping_methods_are_preserved():
+    device = Device({"id": 1, "values": [1], "update": "unknown", "to_dict": "api"})
+    assert callable(device.values)
+    assert device["values"] == [1]
+    assert device["update"] == "unknown"
+    assert device["to_dict"] == "api"
+    assert device.to_dict()["to_dict"] == "api"
+    assert dict(device)["values"] == [1]
+    del device["values"]
+    assert callable(device.values)
+    assert "values" not in device
+    details = NotificationUsageDetail({"samples": [2.0]})
+    assert list(details.values()) == [[2.0]]
+
+
+def test_all_active_leaks_are_returned(requests_mock):
+    requests_mock.get(
+        API_BASE_URL + "/users/user_id/devices/device/leaks/active",
+        json={"data": [{"id": 1}, {"id": 2}]},
+    )
+    auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+    assert [leak.id for leak in FlumeClient(auth).list_leaks("device")] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "payload", [{}, {"data": []}, {"data": [{}]}, {"data": ["bad"]}, []]
+)
+def test_personal_auth_malformed_response_is_typed(requests_mock, payload):
+    requests_mock.post(URL_OAUTH_TOKEN, json=payload)
+    with pytest.raises(FlumeResponseError):
+        PersonalAuth("u", "p", "client", "secret")
+
+
+@pytest.mark.parametrize("payload", [{}, {"data": []}, {"data": [{}]}, []])
+def test_portal_refresh_malformed_response_is_typed(requests_mock, payload):
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json=payload)
+    auth = PortalAuth("u", "p", flume_token=CONST_FLUME_TOKEN)
+    with pytest.raises(FlumeResponseError):
+        auth.refresh_token()
+
+
+def test_portal_callback_on_login_and_refresh(requests_mock):
+    changed = []
+    requests_mock.get(PORTAL_API_URL + "/account/login", text="<form />")
+
+    def authorize(request, context):
+        state = parse_qs(request.text)["state"][0]
+        context.status_code = 302
+        context.headers["Location"] = f"{PORTAL_REDIRECT_URI}?code=test&state={state}"
+        return ""
+
+    requests_mock.post(PORTAL_OAUTH_AUTHORIZE_URL, text=authorize)
+    first = dict(CONST_FLUME_TOKEN, refresh_token="first")
+    second = dict(CONST_FLUME_TOKEN, refresh_token="second")
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL,
+        [{"json": {"data": [first]}}, {"json": {"data": [second]}}],
+    )
+    auth = PortalAuth("u", "p", on_token_change=changed.append)
+    assert changed == [first]
+    auth.refresh_token()
+    assert changed == [first, second]
+
+
+def test_portal_callback_retries_failed_persistence(requests_mock):
+    calls = []
+
+    def persist(token):
+        calls.append(token)
+        if len(calls) == 1:
+            raise OSError("save failed")
+
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+    auth = PortalAuth("u", "p", flume_token=CONST_FLUME_TOKEN, on_token_change=persist)
+    with pytest.raises(OSError, match="save failed"):
+        auth.refresh_token()
+    assert auth.token == rotated
+    auth.ensure_valid()
+    assert calls == [rotated, rotated]
+
+
+def test_custom_request_headers_do_not_override_bearer_token(requests_mock):
+    requests_mock.get(API_BASE_URL + "/users/user_id", json={"data": []})
+    auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+    FlumeClient(auth).request(
+        "GET", "/users/user_id", headers={"X-Trace": "tag", "Authorization": "stale"}
+    )
+    assert requests_mock.last_request.headers["X-Trace"] == "tag"
+    assert (
+        requests_mock.last_request.headers["Authorization"]
+        == auth.authorization_header["authorization"]
+    )
