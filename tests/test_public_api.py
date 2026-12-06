@@ -179,6 +179,21 @@ def test_all_active_leaks_are_returned(requests_mock):
     assert params["sort_direction"] == ["ASC"]
 
 
+def test_get_leak_returns_current_status_without_an_event_id(requests_mock):
+    url = API_BASE_URL + "/users/user_id/devices/device/leaks/active"
+    requests_mock.get(url, json={"data": [{"active": False, "suppressed": False}]})
+    auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+
+    leak = FlumeClient(auth).get_leak("device")
+
+    assert leak is not None
+    assert leak.active is False
+    assert leak.id is None
+    assert (
+        requests_mock.last_request.path == "/users/user_id/devices/device/leaks/active"
+    )
+
+
 def test_leaks_support_filters_and_pagination(requests_mock):
     """The leak collection supports API filters without losing subsequent pages."""
     url = API_BASE_URL + "/users/user_id/devices/device/leaks/active"

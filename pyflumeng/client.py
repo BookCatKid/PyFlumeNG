@@ -805,7 +805,7 @@ class FlumeClient:
         )
 
     def list_leaks(self, device_id: ResourceId, **params: JSONValue) -> List[Leak]:
-        """Return unread active leaks by default, including subsequent pages."""
+        """Return leak-status records, including subsequent pages."""
         params.setdefault("read", False)
         params.setdefault("sort_direction", "ASC")
         return self.list_all(
@@ -814,7 +814,10 @@ class FlumeClient:
             Leak,
         )
 
-    def get_leak(self, device_id: ResourceId, leak_id: ResourceId) -> Optional[Leak]:
+    def get_leak(
+        self, device_id: ResourceId, leak_id: ResourceId = "active"
+    ) -> Optional[Leak]:
+        """Fetch a leak, defaulting to the device's current leak status."""
         return self.data_one(
             "GET",
             self._user_path("/devices/{0}/leaks/{1}".format(device_id, leak_id)),

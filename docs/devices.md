@@ -10,7 +10,7 @@ client = FlumeClient(
 )
 
 for device in client.list_devices():
-    print(device.id, device.name)
+    print(device.id, device.product)
 
 sensor_id = "sensor_device_id"
 details = client.get_device(sensor_id)

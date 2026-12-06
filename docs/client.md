@@ -31,7 +31,7 @@ and queries.
 
 ## User-scoped reads with either token
 
-Use `list_devices()`, `list_notifications()`, `list_leaks()`, `get_current_flow()`, and `query()` regardless of authentication mode. `list_leaks()` returns `list[Leak]`, even when Flume supplies only one active leak.
+Use `list_devices()`, `list_notifications()`, `get_leak()`, `get_current_flow()`, and `query()` regardless of authentication mode. `get_leak(device_id)` returns the device's current leak status; use `list_leaks()` to retrieve the status records as a list.
 
 Some additional reads (spans, integration resources, and meter accuracy) are portal-only. Known portal-only writes check capabilities locally before sending requests.
 

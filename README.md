@@ -18,7 +18,7 @@ client = FlumeClient(
 )
 
 for device in client.list_devices():
-    print(device.id, device.name)
+    print(device.id, device.product)
 ```
 
 For customer-portal features such as Do Not Alert schedules, use `PortalAuth` instead:
@@ -43,8 +43,9 @@ for notification in client.list_notifications():
     print(notification.id)
 
 sensor_id = "sensor_device_id"
-for leak in client.list_leaks(sensor_id):
-    print(leak.id, leak.active)
+leak = client.get_leak(sensor_id)
+if leak is not None:
+    print(leak.active)
 
 history = client.get_usage_history(
     sensor_id,
