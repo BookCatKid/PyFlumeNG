@@ -21,4 +21,4 @@ if flow is not None:
     print(flow.gpm)
 ```
 
-Both `PersonalAuth` and `PortalAuth` support these reads. Typed models expose known fields as attributes and preserve additional fields returned by Flume; use `to_dict()` for a plain dictionary. For portal-only device features such as usage spans, see the [client guide](client.md).
+For usage spans and other portal features, see the [client guide](client.md).

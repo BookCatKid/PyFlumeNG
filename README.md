@@ -68,5 +68,8 @@ for sample in history:
 - [Usage alerts and rules](docs/usage.md)
 - [Client API and portal features](docs/client.md)
 - [API reference](docs/api-reference.md)
+- [Examples](examples/README.md)
 
-The [examples](examples/README.md) include a command-line tool for managing portal usage-alert rules. Flume's undocumented portal endpoints may change independently of this library. Run `tox` to execute the tests and validation checks.
+## Development
+
+Run `tox` to execute the tests and validation checks.

@@ -2,7 +2,7 @@
 
 `FlumeClient` is the main interface for new PyFlumeNG code. Named methods cover
 the documented Personal API and the endpoint families used by Flume's customer
-portal.
+portal. The undocumented portal endpoints may change independently of this library.
 
 It accepts either `PersonalAuth` or `PortalAuth`. The auth object does not
 select a completely different client API. Most user-scoped reads work with
