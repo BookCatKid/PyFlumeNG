@@ -70,6 +70,10 @@ class FlumeModel(MutableMapping[str, Any]):
             elif isinstance(value, Mapping):
                 value = model(value)
         if not key.startswith("_") and hasattr(type(self), key):
+            descriptor = getattr(type(self), key)
+            if isinstance(descriptor, property) and descriptor.fset is not None:
+                object.__setattr__(self, key, value)
+                return
             self._extra_fields[key] = value
         else:
             object.__setattr__(self, key, value)
@@ -87,7 +91,7 @@ class FlumeModel(MutableMapping[str, Any]):
         )
 
     def __setitem__(self, key: str, value: Any) -> None:
-        if key.startswith("_"):
+        if key.startswith("_") or hasattr(type(self), key):
             self._extra_fields[key] = value
             self._present_fields.add(key)
         else:
