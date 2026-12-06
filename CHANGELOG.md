@@ -2,7 +2,7 @@
 
 ## 1.0.1 (unreleased)
 
-Early public API correction. **This release intentionally changes interfaces from 1.0.0** and is not a backward-compatible patch under Semantic Versioning.
+For users moving from PyFlume, see [Migrating from PyFlume](docs/migrating-from-pyflume.md).
 
 - Use the canonical `PersonalAuth`, `PortalAuth`, and `FlumeClient` APIs. Remove redundant Portal-prefixed aliases and legacy device, leak, notification, and usage-alert helper classes.
 - Remove the redundant `FlumeData` usage snapshot; use `FlumeClient.query()` or `get_usage_history()` for water usage.

@@ -61,6 +61,7 @@ for sample in history:
 
 ## Documentation
 
+- [Migrating from PyFlume](docs/migrating-from-pyflume.md)
 - [Authentication and token persistence](docs/auth.md)
 - [Devices and current flow](docs/devices.md)
 - [Usage queries](docs/data.md)
