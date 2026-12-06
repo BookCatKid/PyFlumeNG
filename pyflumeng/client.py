@@ -419,6 +419,8 @@ class FlumeClient:
         return self.data_one("GET", self._user_path(), User)
 
     def list_devices(self, **params: JSONValue) -> List[Device]:
+        params.setdefault("user", True)
+        params.setdefault("location", True)
         return self.list_all(self._user_path("/devices"), params, Device)
 
     def get_device(

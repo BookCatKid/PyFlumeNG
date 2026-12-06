@@ -84,6 +84,55 @@ def test_fields_named_like_mapping_methods_are_preserved():
     assert list(details.values()) == [[2.0]]
 
 
+def test_devices_include_user_and_location_unless_disabled(requests_mock):
+    """Device listings preserve the old API's expanded user and location data."""
+    url = API_BASE_URL + "/users/user_id/devices"
+    requests_mock.get(
+        url,
+        json={
+            "data": [
+                {"id": "device", "user": {"id": "person"}, "location": {"id": "home"}}
+            ]
+        },
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+
+    device = client.list_devices()[0]
+    assert device.user.id == "person"
+    assert device.location.id == "home"
+    params = parse_qs(urlsplit(requests_mock.last_request.url).query)
+    assert params["user"] == ["true"]
+    assert params["location"] == ["true"]
+
+    client.list_devices(user=False, location=False)
+    params = parse_qs(urlsplit(requests_mock.last_request.url).query)
+    assert params["user"] == ["false"]
+    assert params["location"] == ["false"]
+
+
+@pytest.mark.parametrize(
+    ("method", "resource"),
+    [
+        ("list_notifications", "notifications"),
+        ("list_usage_alerts", "usage-alerts"),
+    ],
+)
+def test_legacy_notification_and_usage_filters_remain_available(
+    requests_mock, method, resource
+):
+    """List methods retain the read and sorting filters of the older helpers."""
+    url = API_BASE_URL + "/users/user_id/" + resource
+    requests_mock.get(url, json={"data": [{"id": 7}]})
+    auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+
+    records = getattr(FlumeClient(auth), method)(read=False, sort_direction="ASC")
+
+    assert [record.id for record in records] == [7]
+    params = parse_qs(urlsplit(requests_mock.last_request.url).query)
+    assert params["read"] == ["false"]
+    assert params["sort_direction"] == ["ASC"]
+
+
 def test_all_active_leaks_are_returned(requests_mock):
     requests_mock.get(
         API_BASE_URL + "/users/user_id/devices/device/leaks/active",
