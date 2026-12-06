@@ -795,15 +795,12 @@ class FlumeClient:
             device_id, rule_id, {"active": bool(active)}
         )
 
-    def list_leaks(self, device_id: ResourceId) -> List[Leak]:
-        """Return all active leaks for the device."""
-        return cast(
-            List[Leak],
-            self.data(
-                "GET",
-                self._user_path("/devices/{0}/leaks/active".format(device_id)),
-                Leak,
-            ),
+    def list_leaks(self, device_id: ResourceId, **params: JSONValue) -> List[Leak]:
+        """Return all active leaks for a device, including any subsequent pages."""
+        return self.list_all(
+            self._user_path("/devices/{0}/leaks/active".format(device_id)),
+            params,
+            Leak,
         )
 
     def get_leak(self, device_id: ResourceId, leak_id: ResourceId) -> Optional[Leak]:

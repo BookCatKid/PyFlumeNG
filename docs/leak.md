@@ -13,4 +13,4 @@ for leak in client.list_leaks("sensor_device_id"):
     print(leak.id, leak.active)
 ```
 
-Use a water-sensor ID from `list_devices()`. `list_leaks()` returns a `list[Leak]`, including an empty list when no active leaks are reported. Use `get_leak(device_id, leak_id)` to read a particular leak. Both authentication modes support these reads.
+Use a water-sensor ID from `list_devices()`. `list_leaks()` returns a `list[Leak]`, follows pagination, and accepts Flume's query filters such as `read=False` and `sort_direction="DESC"`. It returns an empty list when no active leaks are reported. Use `get_leak(device_id, leak_id)` to read a particular leak. Both authentication modes support these reads.

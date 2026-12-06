@@ -440,6 +440,22 @@ def test_portal_resource_wrappers_match_frontend_routes(requests_mock):
     assert requests_mock.last_request.json() == {"active": False}
 
 
+def test_delete_integration_supports_item_and_collection_routes(requests_mock):
+    """Deleting an integration uses the requested route and optional API body."""
+    url = PORTAL_API_URL + "/users/12345/devices/device/integrations"
+    requests_mock.delete(url, json={"data": []})
+    requests_mock.delete(url + "/shutoff", json={"data": []})
+    client = FlumeClient(
+        PortalAuth("user@example.com", "password", flume_token=token())
+    )
+
+    assert client.delete_integration("device", "shutoff") == []
+    assert requests_mock.last_request.url == url + "/shutoff"
+    assert client.delete_integration("device", payload={"type": "SHUTOFF_VALVE"}) == []
+    assert requests_mock.last_request.url == url
+    assert requests_mock.last_request.json() == {"type": "SHUTOFF_VALVE"}
+
+
 def test_span_read_matches_live_portal_shape_and_roundtrips(requests_mock):
     """Portal span reads expose the observed fields and typed series points."""
     url = API_BASE_URL + "/users/12345/devices/device/spans"

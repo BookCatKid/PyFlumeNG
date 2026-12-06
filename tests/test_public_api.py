@@ -1,7 +1,7 @@
 """Public API contracts shared by Personal and Portal authentication."""
 
 from collections.abc import MutableMapping
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -91,6 +91,31 @@ def test_all_active_leaks_are_returned(requests_mock):
     )
     auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
     assert [leak.id for leak in FlumeClient(auth).list_leaks("device")] == [1, 2]
+
+
+def test_leaks_support_filters_and_pagination(requests_mock):
+    """The leak collection supports API filters without losing subsequent pages."""
+    url = API_BASE_URL + "/users/user_id/devices/device/leaks/active"
+    next_url = url + "?offset=1"
+    requests_mock.get(
+        url,
+        json={
+            "data": [{"id": 1}],
+            "pagination": {
+                "next": "/users/user_id/devices/device/leaks/active?offset=1"
+            },
+        },
+    )
+    requests_mock.get(next_url, json={"data": [{"id": 2}]})
+    auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+
+    leaks = FlumeClient(auth).list_leaks("device", read=False, sort_direction="DESC")
+
+    assert [leak.id for leak in leaks] == [1, 2]
+    params = parse_qs(urlsplit(requests_mock.request_history[0].url).query)
+    assert params["read"] == ["false"]
+    assert params["sort_direction"] == ["DESC"]
+    assert requests_mock.request_history[1].url == next_url
 
 
 @pytest.mark.parametrize(
