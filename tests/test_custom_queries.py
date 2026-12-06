@@ -51,6 +51,37 @@ def test_custom_queries_are_batched_without_losing_results(requests_mock, portal
     assert payload == original
 
 
+@pytest.mark.parametrize("portal", [False, True])
+def test_batched_queries_preserve_underscore_request_ids(requests_mock, portal):
+    auth = (
+        PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        if portal
+        else PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    )
+    base_url = PORTAL_API_URL if portal else API_BASE_URL
+    url = f"{base_url}/users/{auth.user_id}/devices/meter/query"
+
+    def respond(request, context):
+        return {
+            "data": [
+                {
+                    query["request_id"]: [{"value": 1}]
+                    for query in request.json()["queries"]
+                }
+            ]
+        }
+
+    requests_mock.post(url, json=respond)
+    query_ids = ["_special"] + [f"sample_{index}" for index in range(10)]
+    result = FlumeClient(auth).query(
+        "meter", {"queries": [{"request_id": key} for key in query_ids]}
+    )
+
+    assert requests_mock.call_count == 2
+    assert result[0].to_dict() == {key: [{"value": 1}] for key in query_ids}
+    assert result[0]["_special"] == [{"value": 1}]
+
+
 def test_query_preserves_multiple_samples(requests_mock):
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}/devices/meter/query"

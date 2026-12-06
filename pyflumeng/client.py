@@ -16,7 +16,7 @@ from typing import (
     cast,
     overload,
 )
-from urllib.parse import urljoin
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from requests import Response, Session
 
@@ -386,6 +386,7 @@ class FlumeClient:
         }
         request_params.setdefault("limit", 2000)
         request_params.setdefault("offset", 0)
+        initial_params = request_params.copy()
         next_path: Optional[str] = path
         seen: Set[Tuple[str, Tuple[Tuple[str, str], ...]]] = set()
         while next_path:
@@ -401,7 +402,13 @@ class FlumeClient:
             page = self.response("GET", next_path, model=model, params=request_params)
             yield page
             next_path = page.next_url
-            request_params = {}
+            if next_path:
+                next_keys = {key for key, _ in parse_qsl(urlsplit(next_path).query)}
+                request_params = {
+                    key: value
+                    for key, value in initial_params.items()
+                    if key not in next_keys
+                }
 
     def _user_path(self, suffix: str = "") -> str:
         return "/users/{0}{1}".format(self.auth.user_id, suffix)
@@ -798,7 +805,9 @@ class FlumeClient:
         )
 
     def list_leaks(self, device_id: ResourceId, **params: JSONValue) -> List[Leak]:
-        """Return all active leaks for a device, including any subsequent pages."""
+        """Return unread active leaks by default, including subsequent pages."""
+        params.setdefault("read", False)
+        params.setdefault("sort_direction", "ASC")
         return self.list_all(
             self._user_path("/devices/{0}/leaks/active".format(device_id)),
             params,

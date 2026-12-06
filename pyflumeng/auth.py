@@ -488,16 +488,18 @@ class PortalAuth:  # noqa: WPS214
             self._decoded_token = None
             self.user_id = None
             self.authorization_header = None
+            self._pending_token_change = None
             return cast(JSONDict, result)
 
     def _load_token(self, token: Mapping[str, Any]) -> None:
         """Update token, user ID, decoded claims, and authorization header."""
-        self._token = _validated_token(token)
-        decoded_token = _token_claims(self._token)
+        validated = _validated_token(token)
+        decoded_token = _token_claims(validated)
+        self._token = validated
         self._decoded_token = decoded_token
         self.user_id = decoded_token["user_id"]
         self.authorization_header = {
-            "authorization": "Bearer {0}".format(self._token["access_token"]),
+            "authorization": "Bearer {0}".format(validated["access_token"]),
         }
 
     def _request_portal_token(self, payload: JSONDict) -> FlumeToken:

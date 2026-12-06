@@ -58,7 +58,7 @@ class FlumeModel(MutableMapping[str, Any]):
         for key, default in self.defaults.items():
             object.__setattr__(self, key, deepcopy(default))
         for key, item in source.items():
-            setattr(self, key, item)
+            self[key] = item
 
     def __setattr__(self, key: str, value: Any) -> None:
         model = type(self).nested.get(key)
@@ -69,7 +69,7 @@ class FlumeModel(MutableMapping[str, Any]):
                 ]
             elif isinstance(value, Mapping):
                 value = model(value)
-        if not key.startswith("_") and callable(getattr(type(self), key, None)):
+        if not key.startswith("_") and hasattr(type(self), key):
             self._extra_fields[key] = value
         else:
             object.__setattr__(self, key, value)
@@ -87,7 +87,11 @@ class FlumeModel(MutableMapping[str, Any]):
         )
 
     def __setitem__(self, key: str, value: Any) -> None:
-        setattr(self, key, value)
+        if key.startswith("_"):
+            self._extra_fields[key] = value
+            self._present_fields.add(key)
+        else:
+            setattr(self, key, value)
 
     def __delitem__(self, key: str) -> None:
         if key not in self._present_fields:
@@ -101,7 +105,11 @@ class FlumeModel(MutableMapping[str, Any]):
             object.__delattr__(self, key)
 
     def __iter__(self):
-        return iter(self.to_dict())
+        return (
+            key
+            for key in (self.__dict__ | self._extra_fields)
+            if key in self._present_fields
+        )
 
     def __len__(self) -> int:
         return len(self._present_fields)
@@ -117,7 +125,7 @@ class FlumeModel(MutableMapping[str, Any]):
         result: Dict[str, Any] = {}
         present_fields = self._present_fields
         for key, value in (self.__dict__ | self._extra_fields).items():
-            if key.startswith("_") or key not in present_fields:
+            if key not in present_fields:
                 continue
             if isinstance(value, FlumeModel):
                 value = value.to_dict()

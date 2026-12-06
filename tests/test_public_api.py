@@ -84,6 +84,40 @@ def test_fields_named_like_mapping_methods_are_preserved():
     assert list(details.values()) == [[2.0]]
 
 
+def test_model_preserves_server_fields_named_like_properties():
+    from pyflumeng import Budget, User
+
+    user = User({"first_name": "Ada", "last_name": "Lovelace", "name": "API name"})
+    assert user.name == "Ada Lovelace"
+    assert user["name"] == "API name"
+    assert user.to_dict()["name"] == "API name"
+    user["name"] = "Changed"
+    assert user["name"] == "Changed"
+    del user["name"]
+    assert user.name == "Ada Lovelace"
+
+    budget = Budget({"value": 120, "target": 100})
+    assert budget.target == 120
+    assert budget["target"] == 100
+    assert budget.to_dict() == {"value": 120, "target": 100}
+
+
+def test_underscore_keys_are_consistent_in_model_mapping():
+    device = Device({"id": "sensor", "_meta": {"revision": 2}})
+    assert list(device) == ["id", "_meta"]
+    assert len(device) == 2
+    assert device["_meta"] == {"revision": 2}
+    assert device.to_dict() == {"id": "sensor", "_meta": {"revision": 2}}
+    device["_meta"] = {"revision": 3}
+    device["_present_fields"] = "server value"
+    assert len(device) == 3
+    assert dict(device) == device.to_dict()
+    assert device["_present_fields"] == "server value"
+    device.clear()
+    assert len(device) == 0
+    assert device.to_dict() == {}
+
+
 def test_devices_include_user_and_location_unless_disabled(requests_mock):
     """Device listings preserve the old API's expanded user and location data."""
     url = API_BASE_URL + "/users/user_id/devices"
@@ -140,6 +174,9 @@ def test_all_active_leaks_are_returned(requests_mock):
     )
     auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
     assert [leak.id for leak in FlumeClient(auth).list_leaks("device")] == [1, 2]
+    params = parse_qs(urlsplit(requests_mock.last_request.url).query)
+    assert params["read"] == ["false"]
+    assert params["sort_direction"] == ["ASC"]
 
 
 def test_leaks_support_filters_and_pagination(requests_mock):
@@ -164,7 +201,11 @@ def test_leaks_support_filters_and_pagination(requests_mock):
     params = parse_qs(urlsplit(requests_mock.request_history[0].url).query)
     assert params["read"] == ["false"]
     assert params["sort_direction"] == ["DESC"]
-    assert requests_mock.request_history[1].url == next_url
+    next_params = parse_qs(urlsplit(requests_mock.request_history[1].url).query)
+    assert next_params["offset"] == ["1"]
+    assert next_params["read"] == ["false"]
+    assert next_params["sort_direction"] == ["DESC"]
+    assert next_params["limit"] == ["2000"]
 
 
 @pytest.mark.parametrize(

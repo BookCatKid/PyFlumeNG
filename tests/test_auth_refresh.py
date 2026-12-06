@@ -319,6 +319,72 @@ def test_failed_logout_keeps_token_for_retry(requests_mock):
     assert auth.token is None
 
 
+def test_portal_invalid_refresh_claims_preserve_current_session(requests_mock):
+    """A failed token refresh must not overwrite a valid authenticated session."""
+    changed = []
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changed.append,
+    )
+    old_token = auth.token.copy()
+    old_header = auth.authorization_header.copy()
+    malformed = jwt.encode(
+        {"user_id": "user_id"},
+        "test-key-for-bad-token-validation-123",
+        algorithm="HS256",
+    )
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL,
+        json={"data": [{"access_token": malformed, "refresh_token": "new"}]},
+    )
+
+    with pytest.raises(FlumeResponseError, match="invalid JWT claims"):
+        auth.refresh_token()
+
+    assert auth.token == old_token
+    assert auth.authorization_header == old_header
+    assert auth.user_id == "user_id"
+    assert changed == []
+    auth.ensure_valid()
+
+
+def test_portal_logout_discards_failed_token_persistence(requests_mock):
+    """Revoked refresh tokens must not be persisted by future auth calls."""
+    changed = []
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+
+    def persist(token):
+        changed.append(token)
+        raise OSError("storage failure")
+
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+    requests_mock.post(
+        PORTAL_API_URL + "/oauth/logout",
+        [{"status_code": 500, "json": {"success": False}}, {"json": {"success": True}}],
+    )
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=persist,
+    )
+    with pytest.raises(OSError, match="storage failure"):
+        auth.refresh_token()
+    assert changed == [rotated]
+
+    with pytest.raises(FlumeResponseError):
+        auth.logout()
+    assert auth._pending_token_change == rotated
+    assert auth.logout() == {"success": True}
+    assert auth.token is None
+    with pytest.raises(FlumeResponseError, match="not authenticated"):
+        auth.ensure_valid()
+    assert changed == [rotated]
+    assert auth._pending_token_change is None
+
+
 def test_invalid_grant_in_message_overrides_unrelated_error(requests_mock):
     """Flume may return both a generic error and an invalid grant message."""
     auth = personal_auth()

@@ -101,7 +101,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `delete_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId) -> JSONValue`
 - `set_usage_alert_rule_active(device_id: ResourceId, rule_id: ResourceId, active: bool) -> JSONValue`
 - `list_leaks(device_id: ResourceId, **params: JSONValue) -> List[Leak]`
-  Return all active leaks for a device, including any subsequent pages.
+  Return unread active leaks by default, including subsequent pages.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId) -> Optional[Leak]`
 - `list_budgets(device_id: ResourceId, **params: JSONValue) -> List[Budget]`
 - `get_budget(device_id: ResourceId, budget_id: ResourceId) -> Optional[Budget]`

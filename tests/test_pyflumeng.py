@@ -727,6 +727,32 @@ def test_iter_pages_returns_typed_envelopes(requests_mock):
     assert pages[1].data[0].id == "two"
 
 
+def test_pagination_preserves_filters_and_respects_server_page_controls(requests_mock):
+    url = API_BASE_URL + "/users/12345/devices"
+    requests_mock.get(
+        url,
+        json={
+            "data": [{"id": "one"}],
+            "pagination": {"next": "/users/12345/devices?offset=5&limit=5"},
+        },
+    )
+    requests_mock.get(url + "?offset=5&limit=5", json={"data": [{"id": "two"}]})
+
+    client = FlumeClient(auth())
+    assert [device.id for device in client.list_devices(limit=10, read=False)] == [
+        "one",
+        "two",
+    ]
+    first = parse_qs(urlsplit(requests_mock.request_history[0].url).query)
+    second = parse_qs(urlsplit(requests_mock.request_history[1].url).query)
+    assert first["limit"] == ["10"]
+    assert second["offset"] == ["5"]
+    assert second["limit"] == ["5"]
+    assert second["read"] == ["false"]
+    assert second["location"] == ["true"]
+    assert second["user"] == ["true"]
+
+
 def test_iter_pages_rejects_repeated_links(requests_mock):
     """A broken server pagination link cannot hang the client."""
     url = API_BASE_URL + "/users/12345/devices"
