@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from typing import (
     Any,
-    Dict,
     Iterator,
     List,
     Optional,
@@ -45,7 +44,6 @@ from .models import (
     LocationAccess,
     LocationProfiles,
     Notification,
-    NotificationUsageDetail,
     ProService,
     PurchaseOption,
     QueryResult,
@@ -54,31 +52,8 @@ from .models import (
     Subscription,
     UsageAlert,
     UsageAlertRule,
-    UsageBreakdown,
-    UsageBreakdownCategory,
     UsageSample,
     User,
-)
-from .semantics import (
-    BudgetPeriod,
-    DoNotAlertWeekday,
-    NotificationPreference,
-    set_notification_preference_bit,
-)
-from .semantics import (
-    build_budget_payload as _build_budget_payload,
-)
-from .semantics import (
-    build_do_not_alert_schedule_payload as _build_do_not_alert_schedule_payload,
-)
-from .semantics import (
-    build_emergency_contact_payload as _build_emergency_contact_payload,
-)
-from .semantics import (
-    build_smart_leak_rule_payload as _build_smart_leak_rule_payload,
-)
-from .semantics import (
-    build_usage_alert_rule_payload as _build_usage_alert_rule_payload,
 )
 from .types import JSONDict, JSONValue, RequestParams, ResourceId
 
@@ -99,32 +74,6 @@ def _track_replayable_body(value: Any, positions: List[Tuple[Any, int]]) -> bool
     if isinstance(value, (list, tuple)):
         return all(_track_replayable_body(item, positions) for item in value)
     return False
-
-
-DEFAULT_PORTAL_SPAN_TYPES: Tuple[str, ...] = (
-    "IRRIGATION",
-    "OUTDOOR",
-    "INDOOR",
-    "SHOWER",
-    "TOILET",
-    "SOFTENER",
-    "CLOTHES_WASHER",
-    "DISH_WASHER",
-    "POOL",
-    "REVERSE_OSMOSIS",
-)
-
-DEFAULT_PORTAL_SPAN_DISPLAY_NAMES = {
-    "OUTDOOR": "Outdoor",
-    "INDOOR": "Indoor",
-    "SHOWER": "Shower",
-    "TOILET": "Toilet",
-    "SOFTENER": "Water Softener",
-    "CLOTHES_WASHER": "Clothes Washer",
-    "DISH_WASHER": "Dishwasher",
-    "POOL": "Pool",
-    "REVERSE_OSMOSIS": "Reverse Osmosis",
-}
 
 
 class FlumeClient:
@@ -529,24 +478,6 @@ class FlumeClient:
     def list_notifications(self, **params: JSONValue) -> List[Notification]:
         return self.list_all(self._user_path("/notifications"), params, Notification)
 
-    def get_notification(self, notification_id: ResourceId) -> Optional[Notification]:
-        """Return one notification by ID using the collection route.
-
-        The customer portal supports PATCH/DELETE on
-        ``/notifications/{id}``, but the corresponding GET route returns 404.
-        Filter the paginated collection instead so this helper matches the live
-        API rather than relying on a route that only looks symmetrical.
-        """
-        normalized_id = str(notification_id)
-        return next(
-            (
-                notification
-                for notification in self.list_notifications()
-                if notification.id is not None and str(notification.id) == normalized_id
-            ),
-            None,
-        )
-
     def update_notification(
         self, notification_id: ResourceId, payload: JSONDict
     ) -> JSONValue:
@@ -561,84 +492,6 @@ class FlumeClient:
         self._require_capability("portal_writes")
         return self.data(
             "DELETE", self._user_path("/notifications/{0}".format(notification_id))
-        )
-
-    def set_notification_read(
-        self, notification_id: ResourceId, read: bool = True
-    ) -> JSONValue:
-        """Set notification read state using the portal's frontend payload."""
-        return self.update_notification(notification_id, {"read": bool(read)})
-
-    def build_notification_usage_query(
-        self,
-        notification: Notification,
-        units: str = "GALLONS",
-    ) -> Optional[JSONDict]:
-        """Build the portal's AVG re-query for a usage-alert notification."""
-        extra = notification.extra
-        query = extra.query if extra is not None else None
-        if (
-            query is None
-            or not query.bucket
-            or not query.since_datetime
-            or not query.until_datetime
-        ):
-            return None
-        return {
-            "queries": [
-                {
-                    "request_id": "notification_detail",
-                    "bucket": query.bucket,
-                    "since_datetime": query.since_datetime,
-                    "until_datetime": query.until_datetime,
-                    "operation": "AVG",
-                    "units": units.upper(),
-                }
-            ]
-        }
-
-    def get_notification_usage_detail(
-        self,
-        notification: Union[Notification, ResourceId],
-        units: str = "GALLONS",
-    ) -> Optional[NotificationUsageDetail]:
-        """Re-query one usage notification and return portal-style AVG detail."""
-        item = (
-            notification
-            if isinstance(notification, Notification)
-            else self.get_notification(notification)
-        )
-        if item is None or item.device_id is None:
-            return None
-        payload = self.build_notification_usage_query(item, units)
-        if payload is None or item.extra is None or item.extra.query is None:
-            return None
-        query = item.extra.query
-        result = self.query(item.device_id, payload)
-        raw_values = result[0].get("notification_detail", []) if result else []
-        values = (
-            [
-                float(value["value"])
-                for value in raw_values
-                if isinstance(value, dict)
-                and isinstance(value.get("value"), (int, float))
-            ]
-            if isinstance(raw_values, list)
-            else []
-        )
-        average_gpm = (sum(values) / len(values)) if values else None
-        return NotificationUsageDetail(
-            notification_id=item.id,
-            device_id=item.device_id,
-            request_id="notification_detail",
-            bucket=query.bucket,
-            since_datetime=query.since_datetime,
-            until_datetime=query.until_datetime,
-            tz=query.tz,
-            units=units.upper(),
-            duration_minutes=query.duration_minutes,
-            average_gpm=average_gpm,
-            samples=values,
         )
 
     def list_usage_alerts(self, **params: JSONValue) -> List[UsageAlert]:
@@ -689,30 +542,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def create_usage_alert_rule_configured(
-        self,
-        device_id: ResourceId,
-        name: str,
-        flow_rate: float,
-        duration: int,
-        *,
-        notify_every: Optional[int] = None,
-        active: bool = True,
-        shutoff_active: Optional[bool] = None,
-    ) -> JSONValue:
-        """Create a validated custom rule without requiring callers to shape JSON."""
-        return self.create_usage_alert_rule(
-            device_id,
-            _build_usage_alert_rule_payload(
-                name,
-                flow_rate,
-                duration,
-                notify_every=notify_every,
-                active=active,
-                shutoff_active=shutoff_active,
-            ),
-        )
-
     def update_usage_alert_rule(
         self,
         device_id: ResourceId,
@@ -728,52 +557,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def update_usage_alert_rule_configured(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-        name: str,
-        flow_rate: float,
-        duration: int,
-        *,
-        notify_every: Optional[int] = None,
-        active: bool = True,
-        shutoff_active: Optional[bool] = None,
-    ) -> JSONValue:
-        """Update a validated custom rule using the portal's editable fields."""
-        return self.update_usage_alert_rule(
-            device_id,
-            rule_id,
-            _build_usage_alert_rule_payload(
-                name,
-                flow_rate,
-                duration,
-                notify_every=notify_every,
-                active=active,
-                shutoff_active=shutoff_active,
-            ),
-        )
-
-    def update_smart_leak_rule_configured(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-        duration: int,
-        *,
-        notify_every: int = 0,
-        active: bool = True,
-    ) -> JSONValue:
-        """Update Smart Leak without sending fields the portal intentionally omits."""
-        return self.update_usage_alert_rule(
-            device_id,
-            rule_id,
-            _build_smart_leak_rule_payload(
-                duration,
-                notify_every=notify_every,
-                active=active,
-            ),
-        )
-
     def delete_usage_alert_rule(
         self, device_id: ResourceId, rule_id: ResourceId
     ) -> JSONValue:
@@ -783,16 +566,6 @@ class FlumeClient:
             self._user_path(
                 "/devices/{0}/rules/usage-alerts/{1}".format(device_id, rule_id)
             ),
-        )
-
-    def set_usage_alert_rule_active(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-        active: bool,
-    ) -> JSONValue:
-        return self.update_usage_alert_rule(
-            device_id, rule_id, {"active": bool(active)}
         )
 
     def list_leaks(self, device_id: ResourceId) -> List[Leak]:
@@ -836,28 +609,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def create_budget_configured(
-        self,
-        device_id: ResourceId,
-        name: str,
-        budget_type: BudgetPeriod,
-        value: float,
-        *,
-        threshold_percentages: Sequence[float] = (75, 100),
-        recur_multiplier: int = 1,
-    ) -> JSONValue:
-        """Create a budget from user-facing portal percentage thresholds."""
-        return self.create_budget(
-            device_id,
-            _build_budget_payload(
-                name,
-                budget_type,
-                value,
-                threshold_percentages=threshold_percentages,
-                recur_multiplier=recur_multiplier,
-            ),
-        )
-
     def update_budget(
         self,
         device_id: ResourceId,
@@ -871,30 +622,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def update_budget_configured(
-        self,
-        device_id: ResourceId,
-        budget_id: ResourceId,
-        name: str,
-        budget_type: BudgetPeriod,
-        value: float,
-        *,
-        threshold_percentages: Sequence[float] = (75, 100),
-        recur_multiplier: int = 1,
-    ) -> JSONValue:
-        """Update a budget from user-facing portal percentage thresholds."""
-        return self.update_budget(
-            device_id,
-            budget_id,
-            _build_budget_payload(
-                name,
-                budget_type,
-                value,
-                threshold_percentages=threshold_percentages,
-                recur_multiplier=recur_multiplier,
-            ),
-        )
-
     def delete_budget(self, device_id: ResourceId, budget_id: ResourceId) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -904,24 +631,6 @@ class FlumeClient:
 
     def list_subscriptions(self, **params: JSONValue) -> List[Subscription]:
         return self.list_all(self._user_path("/subscriptions"), params, Subscription)
-
-    def list_notification_subscriptions(
-        self, **params: JSONValue
-    ) -> List[Subscription]:
-        """List ordinary (non-emergency) notification subscriptions."""
-        return [
-            subscription
-            for subscription in self.list_subscriptions(**params)
-            if not subscription.emergency_contact
-        ]
-
-    def list_emergency_contacts(self, **params: JSONValue) -> List[Subscription]:
-        """List emergency contacts modeled as location subscriptions."""
-        return [
-            subscription
-            for subscription in self.list_subscriptions(**params)
-            if subscription.emergency_contact
-        ]
 
     def get_subscription(self, subscription_id: ResourceId) -> Optional[Subscription]:
         return self.data_one(
@@ -942,18 +651,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def create_emergency_contact(
-        self,
-        location_id: ResourceId,
-        contact_name: str,
-        email_address: str,
-    ) -> JSONValue:
-        """Create the email subscription shape used for an emergency contact."""
-        return self.create_location_subscription(
-            location_id,
-            _build_emergency_contact_payload(contact_name, email_address),
-        )
-
     def update_subscription(
         self, subscription_id: ResourceId, payload: JSONDict
     ) -> JSONValue:
@@ -964,46 +661,11 @@ class FlumeClient:
             json=payload,
         )
 
-    def set_subscription_notification_preference(
-        self,
-        subscription_id: ResourceId,
-        preference: NotificationPreference,
-        enabled: bool,
-    ) -> int:
-        """Toggle one known preference without dropping unknown bits such as live bit 64."""
-        self._require_capability("portal_writes")
-        subscription = self.get_subscription(subscription_id)
-        if subscription is None:
-            raise ValueError("subscription was not found")
-        updated_mask = set_notification_preference_bit(
-            subscription.notification_types,
-            preference,
-            enabled,
-        )
-        self.update_subscription(subscription_id, {"notification_types": updated_mask})
-        return updated_mask
-
-    def update_emergency_contact(
-        self,
-        subscription_id: ResourceId,
-        contact_name: str,
-        email_address: str,
-    ) -> JSONValue:
-        """Update an emergency-contact subscription with the portal payload."""
-        return self.update_subscription(
-            subscription_id,
-            _build_emergency_contact_payload(contact_name, email_address),
-        )
-
     def delete_subscription(self, subscription_id: ResourceId) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
             "DELETE", self._user_path("/subscriptions/{0}".format(subscription_id))
         )
-
-    def delete_emergency_contact(self, subscription_id: ResourceId) -> JSONValue:
-        """Delete an emergency contact through its subscription resource."""
-        return self.delete_subscription(subscription_id)
 
     def create_stripe_portal(self, return_url: str) -> JSONValue:
         return self.data(
@@ -1053,32 +715,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def create_do_not_alert_schedule_configured(
-        self,
-        device_id: ResourceId,
-        name: str,
-        start_time: str,
-        end_time: str,
-        weekdays: Sequence[Union[str, DoNotAlertWeekday]],
-        *,
-        interval: int = 1,
-        description: str = "",
-        span_types: Optional[Sequence[str]] = None,
-    ) -> JSONValue:
-        """Create a validated weekly Do Not Alert schedule."""
-        return self.create_do_not_alert_schedule(
-            device_id,
-            _build_do_not_alert_schedule_payload(
-                name,
-                start_time,
-                end_time,
-                weekdays,
-                interval=interval,
-                description=description,
-                span_types=span_types,
-            ),
-        )
-
     def update_do_not_alert_schedule(
         self,
         device_id: ResourceId,
@@ -1092,34 +728,6 @@ class FlumeClient:
                 "/devices/{0}/do-not-alert-schedules/{1}".format(device_id, schedule_id)
             ),
             json=payload,
-        )
-
-    def update_do_not_alert_schedule_configured(
-        self,
-        device_id: ResourceId,
-        schedule_id: ResourceId,
-        name: str,
-        start_time: str,
-        end_time: str,
-        weekdays: Sequence[Union[str, DoNotAlertWeekday]],
-        *,
-        interval: int = 1,
-        description: str = "",
-        span_types: Optional[Sequence[str]] = None,
-    ) -> JSONValue:
-        """Update a validated weekly Do Not Alert schedule."""
-        return self.update_do_not_alert_schedule(
-            device_id,
-            schedule_id,
-            _build_do_not_alert_schedule_payload(
-                name,
-                start_time,
-                end_time,
-                weekdays,
-                interval=interval,
-                description=description,
-                span_types=span_types,
-            ),
         )
 
     def delete_do_not_alert_schedule(
@@ -1152,25 +760,22 @@ class FlumeClient:
             json=payload,
         )
 
-    def toggle_usage_alert_schedule(
+    def update_rule_schedule(
         self,
         device_id: ResourceId,
         rule_id: ResourceId,
         schedule_id: ResourceId,
-        active: bool,
+        payload: JSONDict,
     ) -> JSONValue:
-        """Associate a DNA schedule with a rule and set its active state."""
         self._require_capability("portal_writes")
-        path = self._user_path(
-            "/devices/{0}/rules/usage-alerts/{1}/do-not-alert-schedules".format(
-                device_id,
-                rule_id,
-            ),
-        )
         return self.data(
             "PATCH",
-            path + "/{0}".format(schedule_id),
-            json={"active": bool(active)},
+            self._user_path(
+                "/devices/{0}/rules/usage-alerts/{1}/do-not-alert-schedules/{2}".format(
+                    device_id, rule_id, schedule_id
+                )
+            ),
+            json=payload,
         )
 
     def update_rule_shutoff_config(
@@ -1223,12 +828,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def share_location(self, location_id: ResourceId, email_address: str) -> JSONValue:
-        """Grant shared location access using the portal's email payload."""
-        if not email_address or "@" not in email_address:
-            raise ValueError("email_address must look like an email address")
-        return self.grant_location_access(location_id, {"email_address": email_address})
-
     def revoke_location_access(
         self,
         location_id: ResourceId,
@@ -1239,12 +838,6 @@ class FlumeClient:
             "DELETE",
             self._user_path("/locations/{0}/access/{1}".format(location_id, access_id)),
         )
-
-    def unshare_location(
-        self, location_id: ResourceId, access_id: ResourceId
-    ) -> JSONValue:
-        """Revoke a shared-access record."""
-        return self.revoke_location_access(location_id, access_id)
 
     def list_integrations(
         self, device_id: ResourceId, **params: JSONValue
@@ -1312,36 +905,26 @@ class FlumeClient:
             path += "/{0}".format(integration_id)
         return self.data("DELETE", path, json=payload)
 
-    def list_shutoff_integrations(self, device_id: ResourceId) -> List[Integration]:
-        """List portal shutoff-valve integrations."""
-        return self.list_all(
-            self._user_path("/devices/{0}/integrations".format(device_id)),
-            {"type": "SHUTOFF_VALVE"},
-            Integration,
-        )
-
     def list_spans(
         self,
         device_id: ResourceId,
         since_datetime: str,
         until_datetime: str,
+        span_types: Sequence[str],
         units: str = "gallons",
-        span_types: Optional[Sequence[str]] = None,
     ) -> List[Span]:
         """List portal usage spans for a time range and classification set.
 
         ``since_datetime`` and ``until_datetime`` use the portal's
-        ``YYYY-MM-DD HH:MM:SS`` format. When ``span_types`` is omitted, the
-        same classification keys used by the current customer portal are sent.
+        ``YYYY-MM-DD HH:MM:SS`` format.
         """
         if isinstance(span_types, str):
             raise TypeError("span_types must be a sequence of strings, not a string")
-        selected_types = DEFAULT_PORTAL_SPAN_TYPES if span_types is None else span_types
         params: RequestParams = {
             "since_datetime": since_datetime,
             "until_datetime": until_datetime,
             "units": units,
-            "types": ",".join(selected_types),
+            "types": ",".join(span_types),
         }
         return self.list_all(
             self._user_path("/devices/{0}/spans".format(device_id)), params, Span
@@ -1360,15 +943,6 @@ class FlumeClient:
             json=payload,
         )
 
-    def update_span_type(
-        self,
-        device_id: ResourceId,
-        span_id: ResourceId,
-        span_type: str,
-    ) -> JSONValue:
-        """Set a span's type using the portal's exact payload shape."""
-        return self.update_span(device_id, span_id, {"type": span_type})
-
     def list_span_types(
         self, location_id: ResourceId, **params: JSONValue
     ) -> List[SpanType]:
@@ -1377,149 +951,6 @@ class FlumeClient:
             params,
             SpanType,
         )
-
-    def get_usage_breakdown(
-        self,
-        device_id: ResourceId,
-        since_datetime: str,
-        until_datetime: str,
-        units: str = "gallons",
-        span_types: Optional[Sequence[str]] = None,
-        location_id: Optional[ResourceId] = None,
-    ) -> UsageBreakdown:
-        """Aggregate classified spans into portal-style usage categories.
-
-        Supplying ``location_id`` also loads span classification metadata so
-        Flume's current display names are used. Without it, known portal names
-        and a readable fallback are used without an additional API request.
-        """
-        display_names = dict(DEFAULT_PORTAL_SPAN_DISPLAY_NAMES)
-        selected_span_types = span_types
-        if location_id is not None:
-            classifications = self.list_span_types(location_id)
-            for classification in classifications:
-                name = classification.name.upper()
-                if name not in DEFAULT_PORTAL_SPAN_DISPLAY_NAMES:
-                    display_names[name] = (
-                        classification.display_name
-                        or classification.labeled_as
-                        or self._span_display_name(name)
-                    )
-            if span_types is None:
-                visible_types = [
-                    classification.name
-                    for classification in classifications
-                    if classification.name and classification.can_view
-                ]
-                if "IRRIGATION" not in visible_types:
-                    visible_types.append("IRRIGATION")
-                if visible_types:
-                    selected_span_types = visible_types
-
-        spans = self.list_spans(
-            device_id,
-            since_datetime,
-            until_datetime,
-            units=units,
-            span_types=selected_span_types,
-        )
-
-        usage_by_type: Dict[str, float] = {}
-        counts_by_type: Dict[str, int] = {}
-        for span in spans:
-            span_type = (span.type or "UNKNOWN").upper()
-            usage_by_type[span_type] = usage_by_type.get(span_type, 0.0) + float(
-                span.total
-            )
-            counts_by_type[span_type] = counts_by_type.get(span_type, 0) + 1
-
-        irrigation_usage = usage_by_type.pop("IRRIGATION", 0.0)
-        irrigation_count = counts_by_type.pop("IRRIGATION", 0)
-        outdoor_usage = usage_by_type.get("OUTDOOR", 0.0) + irrigation_usage
-        outdoor_count = counts_by_type.get("OUTDOOR", 0) + irrigation_count
-        if outdoor_usage or outdoor_count:
-            usage_by_type["OUTDOOR"] = outdoor_usage
-            counts_by_type["OUTDOOR"] = outdoor_count
-
-        # Indoor is a portal display bucket, not necessarily a raw span type.
-        # The live portal account returned no INDOOR spans for a window where
-        # Indoor was displayed. Use whole-house query usage as the authoritative
-        # denominator and derive Indoor as the residual after every explicit
-        # displayed classification (including Outdoor's irrigation rollup).
-        usage_by_type.pop("INDOOR", None)
-        counts_by_type.pop("INDOOR", None)
-        total_usage = self._get_usage_window_total(
-            device_id,
-            since_datetime,
-            until_datetime,
-            units,
-        )
-        explicit_usage = sum(usage_by_type.values())
-        indoor_usage = max(total_usage - explicit_usage, 0.0)
-        usage_by_type["INDOOR"] = indoor_usage
-        counts_by_type["INDOOR"] = 0
-
-        categories = [
-            UsageBreakdownCategory(
-                type=span_type,
-                display_name=display_names.get(
-                    span_type, self._span_display_name(span_type)
-                ),
-                usage=usage,
-                percentage=(usage / total_usage * 100.0) if total_usage else 0.0,
-                span_count=counts_by_type[span_type],
-            )
-            for span_type, usage in sorted(
-                usage_by_type.items(), key=lambda item: (-item[1], item[0])
-            )
-        ]
-        return UsageBreakdown(
-            since_datetime=since_datetime,
-            until_datetime=until_datetime,
-            units=units,
-            total_usage=total_usage,
-            categories=categories,
-        )
-
-    def _get_usage_window_total(
-        self,
-        device_id: ResourceId,
-        since_datetime: str,
-        until_datetime: str,
-        units: str,
-    ) -> float:
-        """Return whole-window usage from Flume's device SUM query."""
-        request_id = "usage_breakdown_total"
-        result = self.query(
-            device_id,
-            {
-                "queries": [
-                    {
-                        "request_id": request_id,
-                        "bucket": "MON",
-                        "since_datetime": since_datetime,
-                        "until_datetime": until_datetime,
-                        "operation": "SUM",
-                        "units": units.upper(),
-                    }
-                ]
-            },
-        )
-        if not result:
-            return 0.0
-        values = result[0].get(request_id, [])
-        if not isinstance(values, list):
-            return 0.0
-        return sum(
-            float(item["value"])
-            for item in values
-            if isinstance(item, dict) and isinstance(item.get("value"), (int, float))
-        )
-
-    @staticmethod
-    def _span_display_name(span_type: str) -> str:
-        """Turn an unknown API classification key into a readable label."""
-        return span_type.replace("_", " ").title()
 
     def submit_feedback(self, device_id: ResourceId, payload: JSONDict) -> JSONValue:
         return self.data(
@@ -1548,66 +979,10 @@ class FlumeClient:
             json=payload,
         )
 
-    def submit_meter_accuracy_readings(
-        self,
-        device_id: ResourceId,
-        since_datetime: str,
-        until_datetime: str,
-        since_reading: float,
-        until_reading: float,
-        since_image: str,
-        until_image: str,
-        units: str,
-    ) -> JSONValue:
-        """Submit the portal meter-accuracy form payload."""
-        return self.submit_meter_accuracy(
-            device_id,
-            {
-                "since_datetime": since_datetime,
-                "until_datetime": until_datetime,
-                "since_reading": since_reading,
-                "until_reading": until_reading,
-                "since_image": self._portal_image_data(since_image),
-                "until_image": self._portal_image_data(until_image),
-                "units": units,
-            },
-        )
-
     def initiate_accuracy_conversation(self, payload: JSONDict) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
             "POST", self._user_path("/initiate-accuracy-conversation"), json=payload
-        )
-
-    def start_accuracy_conversation(
-        self,
-        message: str,
-        since_url: str,
-        since_datetime: str,
-        since_reading: float,
-        until_url: str,
-        until_datetime: str,
-        until_reading: float,
-        units: str,
-        reading_diff: float,
-        queried_diff: float,
-        accuracy: float,
-    ) -> JSONValue:
-        """Start the portal's accuracy-support conversation payload."""
-        return self.initiate_accuracy_conversation(
-            {
-                "message": message,
-                "since_url": since_url,
-                "since_datetime": since_datetime,
-                "since_reading": since_reading,
-                "until_url": until_url,
-                "until_datetime": until_datetime,
-                "until_reading": until_reading,
-                "units": units,
-                "reading_diff": reading_diff,
-                "queried_diff": queried_diff,
-                "accuracy": accuracy,
-            },
         )
 
     def list_purchase_options(
@@ -1635,13 +1010,6 @@ class FlumeClient:
 
     def list_contacts(self, **params: JSONValue) -> List[Contact]:
         return self.list_all("/contacts", params, Contact)
-
-    @staticmethod
-    def _portal_image_data(value: str) -> str:
-        """Return the Base64 payload sent by the portal's accuracy form."""
-        if value.startswith("data:") and "," in value:
-            return value.split(",", 1)[1]
-        return value
 
     def raw_response(self, method: str, path: str, **kwargs: Any) -> Response:
         """Call an endpoint and return the underlying Requests response."""

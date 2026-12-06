@@ -7,14 +7,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-import pyflumeng
 from pyflumeng import (
     AccuracyResult,
     Budget,
-    BudgetPeriod,
     Device,
     DoNotAlertSchedule,
-    DoNotAlertWeekday,
     FlumeClient,
     FlumeModel,
     FlumeResponse,
@@ -22,18 +19,14 @@ from pyflumeng import (
     LocationProfiles,
     Notification,
     NotificationPreference,
-    NotificationUsageDetail,
     PersonalAuth,
     PortalAuth,
     Span,
     SpanDataPoint,
-    Subscription,
     UsageAlert,
     UsageAlertQuery,
     UsageAlertRule,
     UsageAlertSchedule,
-    UsageBreakdown,
-    UsageBreakdownCategory,
 )
 from pyflumeng.auth import PORTAL_OAUTH_AUTHORIZE_URL, PORTAL_OAUTH_TOKEN_URL
 from pyflumeng.constants import API_BASE_URL, PORTAL_API_URL, URL_OAUTH_TOKEN
@@ -347,7 +340,7 @@ def test_usage_rule_update_uses_portal_endpoint_and_json(requests_mock):
         PortalAuth("user@example.com", "password", flume_token=token())
     )
 
-    result = client.set_usage_alert_rule_active("device", "rule", False)
+    result = client.update_usage_alert_rule("device", "rule", {"active": False})
 
     assert result == []
     assert requests_mock.last_request.json() == {"active": False}
@@ -380,7 +373,7 @@ def test_personal_auth_rejects_portal_rule_write_before_transport(requests_mock)
     client = FlumeClient(auth())
 
     with pytest.raises(FlumeCapabilityError, match="PortalAuth"):
-        client.set_usage_alert_rule_active("device", "rule", False)
+        client.update_usage_alert_rule("device", "rule", {"active": False})
 
     assert requests_mock.call_count == 0
 
@@ -431,9 +424,9 @@ def test_portal_resource_wrappers_match_frontend_routes(requests_mock):
     )
 
     assert client.get_location_profiles()["field"] == "toilet"
-    client.update_span_type("device", "span", "IRRIGATION")
+    client.update_span("device", "span", {"type": "IRRIGATION"})
     assert requests_mock.request_history[-1].json() == {"type": "IRRIGATION"}
-    client.toggle_usage_alert_schedule("device", "rule", 16158, False)
+    client.update_rule_schedule("device", "rule", 16158, {"active": False})
     assert requests_mock.last_request.path.endswith(
         "/rules/usage-alerts/rule/do-not-alert-schedules/16158",
     )
@@ -481,119 +474,8 @@ def test_span_read_matches_live_portal_shape_and_roundtrips(requests_mock):
     assert sent_query["types"] == ["OUTDOOR,SHOWER"]
 
 
-def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_mock):
-    """Breakdown uses whole-house SUM and derives Indoor from live raw spans."""
-    requests_mock.get(
-        PORTAL_API_URL + "/users/12345/devices/device/spans",
-        json={
-            "success": True,
-            "data": [
-                {"id": "1", "type": "IRRIGATION", "total": 1732.58617265},
-                {"id": "2", "type": "OUTDOOR", "total": 4.3016936},
-                {"id": "3", "type": "SHOWER", "total": 429.9163192},
-                {"id": "4", "type": "TOILET", "total": 228.4642123},
-                {"id": "5", "type": "CLOTHES_WASHER", "total": 224.0676284},
-                {"id": "6", "type": "DISH_WASHER", "total": 13.26882695},
-            ],
-        },
-    )
-    query_url = PORTAL_API_URL + "/users/12345/devices/device/query"
-    requests_mock.post(
-        query_url,
-        json={
-            "success": True,
-            "data": [{"usage_breakdown_total": [{"value": 3645.51}]}],
-        },
-    )
-    requests_mock.get(
-        PORTAL_API_URL + "/users/12345/locations/location/span-types",
-        json={
-            "success": True,
-            "data": [
-                {
-                    "name": "OUTDOOR",
-                    "display_name": "Outdoor Unknown",
-                    "labeled_as": "Outdoor (Other)",
-                    "can_view": True,
-                },
-                {"name": "INDOOR", "display_name": "Indoor", "can_view": True},
-                {"name": "SHOWER", "display_name": "Shower", "can_view": True},
-                {"name": "TOILET", "display_name": "Toilet", "can_view": True},
-                {
-                    "name": "CLOTHES_WASHER",
-                    "display_name": "Clothes Washer",
-                    "can_view": True,
-                },
-                {
-                    "name": "DISH_WASHER",
-                    "display_name": "Dishwasher",
-                    "can_view": True,
-                },
-                {
-                    "name": "FUTURE_FIXTURE",
-                    "display_name": "Future Fixture",
-                    "can_view": True,
-                },
-            ],
-        },
-    )
-    client = FlumeClient(
-        PortalAuth("user@example.com", "password", flume_token=token())
-    )
-
-    breakdown = client.get_usage_breakdown(
-        "device",
-        "2026-09-01 00:00:00",
-        "2026-09-06 23:59:59",
-        location_id="location",
-    )
-
-    assert isinstance(breakdown, UsageBreakdown)
-    assert isinstance(breakdown.categories[0], UsageBreakdownCategory)
-    assert breakdown.total_usage == pytest.approx(3645.51)
-    assert [category.type for category in breakdown.categories] == [
-        "OUTDOOR",
-        "INDOOR",
-        "SHOWER",
-        "TOILET",
-        "CLOTHES_WASHER",
-        "DISH_WASHER",
-    ]
-    assert breakdown.category("OUTDOOR").usage == pytest.approx(1736.88786625)
-    assert breakdown.category("OUTDOOR").display_name == "Outdoor"
-    assert breakdown.category("INDOOR").span_count == 0
-    assert breakdown.category("INDOOR").usage == pytest.approx(1012.9051469)
-    assert [category.rounded_percentage for category in breakdown.categories] == [
-        48,
-        28,
-        12,
-        6,
-        6,
-        0,
-    ]
-    assert breakdown.category("clothes_washer").usage == pytest.approx(224.0676284)
-    assert breakdown.category("DISH_WASHER").display_name == "Dishwasher"
-    assert requests_mock.call_count == 3
-    sent_query = parse_qs(urlsplit(requests_mock.request_history[1].url).query)
-    assert "FUTURE_FIXTURE" in sent_query["types"][0].split(",")
-    assert "IRRIGATION" in sent_query["types"][0].split(",")
-    assert requests_mock.request_history[2].url == query_url
-    assert requests_mock.request_history[2].json() == {
-        "queries": [
-            {
-                "request_id": "usage_breakdown_total",
-                "bucket": "MON",
-                "since_datetime": "2026-09-01 00:00:00",
-                "until_datetime": "2026-09-06 23:59:59",
-                "operation": "SUM",
-                "units": "GALLONS",
-            }
-        ]
-    }
-
-
-def test_portal_accuracy_payload_wrapper(requests_mock):
-    """The accuracy helper constructs the same fields as the portal form."""
+def test_meter_accuracy_submission_sends_explicit_payload(requests_mock):
+    """Accuracy writes send the caller's API payload unchanged."""
     requests_mock.post(
         PORTAL_API_URL + "/users/12345/devices/device/meters/accuracy",
         json={"success": True, "data": []},
@@ -601,19 +483,7 @@ def test_portal_accuracy_payload_wrapper(requests_mock):
     client = FlumeClient(
         PortalAuth("user@example.com", "password", flume_token=token())
     )
-
-    client.submit_meter_accuracy_readings(
-        "device",
-        "2026-09-06 10:00:00",
-        "2026-09-06 11:00:00",
-        100,
-        101,
-        "data:image/jpeg;base64,before-image",
-        "data:image/png;base64,after-image",
-        "GALLONS",
-    )
-
-    assert requests_mock.last_request.json() == {
+    payload = {
         "since_datetime": "2026-09-06 10:00:00",
         "until_datetime": "2026-09-06 11:00:00",
         "since_reading": 100,
@@ -622,6 +492,8 @@ def test_portal_accuracy_payload_wrapper(requests_mock):
         "until_image": "after-image",
         "units": "GALLONS",
     }
+    client.submit_meter_accuracy("device", payload)
+    assert requests_mock.last_request.json() == payload
 
 
 def test_meter_accuracy_keeps_api_list_shape_and_types_items(requests_mock):
@@ -678,7 +550,9 @@ def test_portal_list_helpers_follow_pagination(requests_mock):
     )
     client = FlumeClient(auth())
 
-    assert [item["id"] for item in client.list_shutoff_integrations("device")] == [
+    assert [
+        item["id"] for item in client.list_integrations("device", type="SHUTOFF_VALVE")
+    ] == [
         "one",
         "two",
     ]
@@ -736,32 +610,25 @@ def test_models_follow_portal_shapes_and_preserve_unknown_fields():
     )
     device = Device({"id": "device", "future_device_field": "kept"})
 
-    assert rule.duration_hour_min == {"hour": 2, "min": 5}
-    assert rule.notify_every_day_hour == {"day": 1, "hour": 1}
     assert rule.shutoff_config.active is True
     assert rule["future_portal_field"] == {"enabled": True}
     assert device.to_dict()["future_device_field"] == "kept"
     assert isinstance(Budget({"id": 1}), Budget)
 
 
-def test_budget_progress_helpers_expose_used_target_and_percentage():
-    """Budget helpers provide dashboard-ready progress without changing API data."""
-    budget = Budget({"id": 1, "value": 1000, "actual": 375.5})
-    over = Budget({"id": 2, "value": 100, "actual": 125})
-    pending = Budget({"id": 3, "value": 0})
-
-    assert budget.target == 1000.0
-    assert budget.used == 375.5
-    assert budget.remaining == 624.5
-    assert budget.percentage_used == pytest.approx(37.55)
-    assert budget.is_over_budget is False
-    assert over.remaining == -25.0
-    assert over.percentage_used == 125.0
-    assert over.is_over_budget is True
-    assert pending.used is None
-    assert pending.percentage_used is None
-    assert pending.is_over_budget is None
-    assert budget.to_dict() == {"id": 1, "value": 1000, "actual": 375.5}
+def test_budget_model_preserves_api_fields():
+    """Budget objects expose the server's fields without derived dashboard state."""
+    payload = {
+        "id": "budget",
+        "value": 1000,
+        "actual": 375.5,
+        "thresholds": [750, 1000],
+    }
+    budget = Budget(payload)
+    assert budget.value == 1000
+    assert budget.actual == 375.5
+    assert budget.thresholds == [750, 1000]
+    assert budget.to_dict() == payload
 
 
 def test_rule_nested_schedules_round_trip_as_portal_models():
@@ -893,30 +760,6 @@ def test_portal_read_aliases_use_working_user_scoped_routes(requests_mock):
     assert client.base_url == PORTAL_API_URL
 
 
-def test_get_notification_filters_collection_because_item_get_is_not_supported(
-    requests_mock,
-):
-    """Single-notification reads use the collection route seen on the live API."""
-    requests_mock.get(
-        PORTAL_API_URL + "/users/12345/notifications",
-        json={
-            "success": True,
-            "data": [{"id": "first"}, {"id": "wanted"}],
-            "pagination": None,
-        },
-    )
-    client = FlumeClient(
-        PortalAuth("user@example.com", "password", flume_token=token())
-    )
-
-    notification = client.get_notification("wanted")
-
-    assert notification is not None
-    assert notification.id == "wanted"
-    assert requests_mock.call_count == 1
-    assert requests_mock.last_request.path == "/users/12345/notifications"
-
-
 def test_portal_services_match_frontend_user_scoped_routes(requests_mock):
     """Portal services use the user prefix applied by the frontend fetch layer."""
     requests_mock.post(
@@ -1027,40 +870,25 @@ def test_nested_model_mappings_are_isolated_from_flume_model_base():
     assert Span.nested == {"data": SpanDataPoint}
 
 
-def test_notification_preferences_preserve_unknown_live_bits(requests_mock):
-    """Toggling a known bit keeps the live unnamed bit 64 intact."""
+def test_subscription_bitmask_update_preserves_unknown_bits(requests_mock):
+    """Consumers can update the API's bitmask without losing unknown values."""
     url = PORTAL_API_URL + "/users/12345/subscriptions/sub"
     requests_mock.get(
         url,
-        json={
-            "success": True,
-            "data": [
-                {
-                    "id": "sub",
-                    "alert_type": "EMAIL",
-                    "notification_types": 127,
-                    "emergency_contact": False,
-                }
-            ],
-        },
+        json={"success": True, "data": [{"id": "sub", "notification_types": 127}]},
     )
     requests_mock.patch(url, json={"success": True, "data": []})
     client = FlumeClient(
         PortalAuth("user@example.com", "password", flume_token=token())
     )
 
-    mask = client.set_subscription_notification_preference(
-        "sub", NotificationPreference.BATTERY, False
-    )
-
+    subscription = client.get_subscription("sub")
+    assert subscription is not None
+    mask = subscription.notification_types & ~int(NotificationPreference.BATTERY)
     assert mask == 111
     assert mask & 64 == 64
+    client.update_subscription("sub", {"notification_types": mask})
     assert requests_mock.last_request.json() == {"notification_types": 111}
-    subscription = Subscription({"notification_types": 127})
-    assert subscription.unknown_notification_bits == 64
-    subscription.set_notification_preference(NotificationPreference.DEVICE_MOVED, False)
-    assert subscription.notification_types == 95
-    assert subscription.unknown_notification_bits == 64
 
 
 def test_usage_alert_history_has_typed_query_windows(requests_mock):
@@ -1096,252 +924,24 @@ def test_usage_alert_history_has_typed_query_windows(requests_mock):
 
     assert isinstance(history[0], UsageAlert)
     assert isinstance(history[0].query, UsageAlertQuery)
-    assert history[0].query.duration_minutes == 30
+    assert history[0].query.since_datetime == "2026-09-06 13:00:00"
+    assert history[0].query.until_datetime == "2026-09-06 13:30:00"
     assert history[0].event_rule_name == "High Flow"
 
 
-def test_notification_usage_detail_matches_portal_avg_requery(requests_mock):
-    """Usage notifications are enriched with the audited AVG query protocol."""
-    query_url = PORTAL_API_URL + "/users/12345/devices/device/query"
-    requests_mock.post(
-        query_url,
-        json={
-            "success": True,
-            "data": [{"notification_detail": [{"value": 6.54}]}],
-        },
-    )
-    client = FlumeClient(
-        PortalAuth("user@example.com", "password", flume_token=token())
-    )
-    notification = Notification(
-        {
-            "id": "notice",
-            "device_id": "device",
-            "extra": {
-                "advanced_low_flow": False,
-                "event_rule_name": "High Flow",
-                "query": {
-                    "request_id": "stored-request",
-                    "bucket": "MIN",
-                    "since_datetime": "2026-09-06 13:00:00",
-                    "until_datetime": "2026-09-06 13:30:00",
-                    "tz": "America/Los_Angeles",
-                },
-            },
-        }
-    )
-
-    detail = client.get_notification_usage_detail(notification)
-
-    assert isinstance(detail, NotificationUsageDetail)
-    assert detail.average_gpm == 6.54
-    assert detail.duration_minutes == 30
-    assert detail.tz == "America/Los_Angeles"
-    assert requests_mock.last_request.json() == {
-        "queries": [
-            {
-                "request_id": "notification_detail",
-                "bucket": "MIN",
-                "since_datetime": "2026-09-06 13:00:00",
-                "until_datetime": "2026-09-06 13:30:00",
-                "operation": "AVG",
-                "units": "GALLONS",
-            }
-        ]
-    }
-
-
-def test_notification_usage_detail_is_safe_for_sparse_notification():
-    """Budget/general notifications without a usage query do not trigger re-query work."""
-    client = FlumeClient(auth())
-    notification = Notification(
-        {"id": "budget", "extra": {"budget_type": "MONTHLY", "percentage": 90}}
-    )
-
-    assert client.build_notification_usage_query(notification) is None
-    assert client.get_notification_usage_detail(notification) is None
-
-
-def test_usage_rule_payload_builder_validates_portal_limits_and_smart_leak_fields():
-    """Rule helpers enforce the current portal form and Smart Leak edit semantics."""
-    payload = pyflumeng.build_usage_alert_rule_payload(
-        "Irrigation",
-        4.5,
-        10,
-        notify_every=1440,
-        shutoff_active=True,
-    )
-    assert payload == {
-        "active": True,
-        "duration": 10,
-        "notify_every": 1440,
-        "advanced_low_flow": False,
-        "name": "Irrigation",
-        "flow_rate": 4.5,
-        "shutoff_config": {"active": True},
-    }
-
-    smart = pyflumeng.build_smart_leak_rule_payload(30, notify_every=60)
-    assert smart == {
-        "active": True,
-        "duration": 30,
-        "notify_every": 60,
-        "advanced_low_flow": True,
-    }
-    assert "name" not in smart
-    assert "flow_rate" not in smart
-    assert "shutoff_config" not in smart
-
-    with pytest.raises(ValueError, match="32"):
-        pyflumeng.build_usage_alert_rule_payload("x" * 33, 1, 10)
-    with pytest.raises(ValueError, match="40.9"):
-        pyflumeng.build_usage_alert_rule_payload("Rule", 41, 10)
-    with pytest.raises(ValueError, match="1439"):
-        pyflumeng.build_usage_alert_rule_payload("Rule", 1, 4)
-
-
-def test_usage_rule_payload_builder_enforces_live_repeat_interval_constraint():
-    """Custom rules require repeat notifications at least twice the duration."""
-    defaulted = pyflumeng.build_usage_alert_rule_payload("Rule", 5, 15)
-    assert defaulted["notify_every"] == 30
-
-    boundary = pyflumeng.build_usage_alert_rule_payload(
-        "Boundary",
-        40.9,
-        1439,
-        notify_every=2878,
-        active=False,
-    )
-    assert boundary["flow_rate"] == 40.9
-    assert boundary["duration"] == 1439
-    assert boundary["notify_every"] == 2878
-    assert boundary["active"] is False
-
-    with pytest.raises(ValueError, match="twice duration"):
-        pyflumeng.build_usage_alert_rule_payload("Rule", 5, 15, notify_every=0)
-    with pytest.raises(ValueError, match="twice duration"):
-        pyflumeng.build_usage_alert_rule_payload("Rule", 5, 15, notify_every=29)
-    with pytest.raises(ValueError, match="twice duration"):
-        pyflumeng.build_usage_alert_rule_payload(
-            "Boundary", 40.9, 1439, notify_every=2877
-        )
-
-
-def test_configured_usage_rule_create_uses_safe_dynamic_repeat_default(requests_mock):
-    """Configured create must not send the backend-invalid historical zero default."""
-    url = PORTAL_API_URL + "/users/12345/devices/device/rules/usage-alerts"
-    requests_mock.post(url, json={"success": True, "data": [{"id": "temp"}]})
-    client = FlumeClient(
-        PortalAuth("user@example.com", "password", flume_token=token())
-    )
-
-    client.create_usage_alert_rule_configured(
-        "device",
-        "Temporary Rule",
-        5,
-        15,
-        active=False,
-    )
-
-    assert requests_mock.last_request.json() == {
-        "active": False,
-        "duration": 15,
-        "notify_every": 30,
-        "advanced_low_flow": False,
-        "name": "Temporary Rule",
-        "flow_rate": 5.0,
-    }
-
-
-def test_do_not_alert_builder_matches_weekly_portal_model_and_omits_empty_spans():
-    """DNA builder validates times/days and reproduces the portal schedule model."""
-    payload = pyflumeng.build_do_not_alert_schedule_payload(
-        "Watering",
-        "04:00",
-        "06:00:00",
-        [DoNotAlertWeekday.SUNDAY, "TU"],
-        interval=2,
-    )
-    assert payload == {
-        "name": "Watering",
-        "description": "",
-        "start_time": "04:00:00",
-        "end_time": "06:00:00",
-        "rrule_obj": {
-            "tzid": "",
-            "dtstart": "",
-            "freq": "WEEKLY",
-            "interval": 2,
-            "byweekday": ["SU", "TU"],
-            "byhour": 0,
-            "byminute": 0,
-            "bysecond": 0,
-        },
-    }
-    assert "span_types" not in payload
-
-    with pytest.raises(ValueError, match="4 minutes"):
-        pyflumeng.build_do_not_alert_schedule_payload(
-            "Too short", "04:00", "04:03", ["MO"]
-        )
-    with pytest.raises(ValueError, match="1 and 10"):
-        pyflumeng.build_do_not_alert_schedule_payload(
-            "Bad repeat", "04:00", "06:00", ["MO"], interval=11
-        )
-    with pytest.raises(ValueError, match="weekdays"):
-        pyflumeng.build_do_not_alert_schedule_payload(
-            "Bad day", "04:00", "06:00", ["XX"]
-        )
-
-
-def test_budget_payload_uses_portal_percentage_conversion():
-    """Budget UX stays percentage-based while API thresholds remain absolute usage."""
-    payload = pyflumeng.build_budget_payload(
-        "Monthly Budget",
-        BudgetPeriod.MONTHLY,
-        18700,
-        threshold_percentages=(90, 100),
-    )
-
-    assert payload == {
-        "name": "Monthly Budget",
-        "type": "MONTHLY",
-        "value": 18700.0,
-        "thresholds": [16830, 18700],
-        "recur_multiplier": 1,
-    }
-    budget = Budget({"value": 18700, "thresholds": [16830, 18700]})
-    assert budget.threshold_percentages == [90, 100]
-
-    # JavaScript Math.round(2.5) is 3; Python round(2.5) would be 2.
-    tie = pyflumeng.build_budget_payload(
-        "Tie",
-        BudgetPeriod.DAILY,
-        10,
-        threshold_percentages=(25,),
-    )
-    assert tie["thresholds"] == [3]
-
-
-def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unprefixed(
-    requests_mock,
-):
-    """Audited portal resources have straightforward unprefixed typed helpers."""
-    subscriptions = PORTAL_API_URL + "/users/12345/subscriptions"
+def test_portal_resources_expose_endpoint_operations_and_typed_results(requests_mock):
+    """Subscriptions, sharing, spans, profiles, and accuracy use direct endpoints."""
     requests_mock.get(
-        subscriptions,
+        PORTAL_API_URL + "/users/12345/subscriptions",
         json={
-            "success": True,
             "data": [
                 {"id": "normal", "notification_types": 127},
                 {
                     "id": "emergency",
-                    "notification_types": 1,
                     "emergency_contact": True,
-                    "contact_name": "Helper",
                     "alert_info": {"type": "email", "info": "helper@example.com"},
                 },
-            ],
+            ]
         },
     )
     requests_mock.post(
@@ -1359,40 +959,37 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
     requests_mock.get(
         PORTAL_API_URL + "/location-profiles",
         json={
-            "success": True,
             "data": [
                 {
                     "residents": {"display": "Residents"},
-                    "bathrooms": {"display": "Bathrooms"},
-                    "indoor": [
-                        {"field": "toilet", "display": "Toilet", "default": True}
-                    ],
-                    "outdoor": [],
+                    "indoor": [{"field": "toilet", "display": "Toilet"}],
                 }
-            ],
+            ]
         },
     )
     requests_mock.get(
         PORTAL_API_URL + "/users/12345/devices/device/meters/accuracy",
-        json={"success": True, "data": [{"type": "ACCURACY"}]},
+        json={"data": [{"type": "ACCURACY"}]},
     )
     client = FlumeClient(
         PortalAuth("user@example.com", "password", flume_token=token())
     )
 
-    contacts = client.list_emergency_contacts()
-    assert contacts[0].contact_name == "Helper"
-    assert contacts[0].alert_info.info == "helper@example.com"
-    client.create_emergency_contact("location", "Helper", "helper@example.com")
-    assert requests_mock.last_request.json() == {
+    contacts = client.list_subscriptions()
+    assert len(contacts) == 2
+    assert contacts[1].emergency_contact is True
+    assert contacts[1].alert_info.info == "helper@example.com"
+    contact_payload = {
         "contact_name": "Helper",
         "alert_info": {"type": "email", "info": "helper@example.com"},
         "notification_types": 1,
         "emergency_contact": True,
     }
-    client.share_location("location", "guest@example.com")
+    client.create_location_subscription("location", contact_payload)
+    assert requests_mock.last_request.json() == contact_payload
+    client.grant_location_access("location", {"email_address": "guest@example.com"})
     assert requests_mock.last_request.json() == {"email_address": "guest@example.com"}
-    client.update_span_type("device", "span", "IRRIGATION")
+    client.update_span("device", "span", {"type": "IRRIGATION"})
     assert requests_mock.last_request.json() == {"type": "IRRIGATION"}
     profiles = client.get_location_profiles()
     assert isinstance(profiles, LocationProfiles)
@@ -1413,7 +1010,7 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
         lambda client: client.delete_subscription("subscription"),
         lambda client: client.grant_location_access("location", {}),
         lambda client: client.revoke_location_access("location", "access"),
-        lambda client: client.update_span_type("device", "span", "OUTDOOR"),
+        lambda client: client.update_span("device", "span", {"type": "OUTDOOR"}),
         lambda client: client.submit_meter_accuracy("device", {}),
     ],
 )

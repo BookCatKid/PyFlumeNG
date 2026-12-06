@@ -56,7 +56,7 @@ for sample in history:
     print(sample.datetime, sample.value)
 ```
 
-`FlumeClient` provides typed models, automatic pagination, and batched device queries. Use `query()` for custom request payloads; use `get_usage_history()` for typed usage samples.
+`FlumeClient` provides typed models, automatic pagination, and batched device queries. Use `query()` for custom request payloads; use `get_usage_history()` for typed usage samples. The SDK does not schedule polling, calculate application-specific usage summaries, or cache device readings.
 
 ## Documentation
 

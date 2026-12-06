@@ -18,21 +18,7 @@ PUBLIC_CLASSES = (
     ("pyflumeng/rate_limit.py", ("RateLimitState",)),
 )
 
-SEMANTIC_ENUMS = (
-    "NotificationPreference",
-    "DoNotAlertWeekday",
-    "BudgetPeriod",
-)
-
-SEMANTIC_FUNCTIONS = (
-    "unknown_notification_preference_bits",
-    "set_notification_preference_bit",
-    "build_usage_alert_rule_payload",
-    "build_smart_leak_rule_payload",
-    "build_do_not_alert_schedule_payload",
-    "build_budget_payload",
-    "build_emergency_contact_payload",
-)
+ENUM_NAMES = ("NotificationPreference",)
 
 
 def _expr(node: Optional[ast.expr]) -> str:
@@ -164,15 +150,6 @@ def _enum_values(node: ast.ClassDef) -> list[tuple[str, str]]:
     return values
 
 
-def _function_nodes(path: Path) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    return {
-        node.name: node
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-
-
 def generate() -> str:
     lines = [
         "# API reference",
@@ -189,11 +166,10 @@ def generate() -> str:
         for name in names:
             lines.extend(_render_class(name, classes[name]))
 
-    lines.extend(["## Portal semantic helpers", ""])
-    semantics_path = ROOT / "pyflumeng" / "semantics.py"
-    semantic_classes = _class_nodes(semantics_path)
-    for name in SEMANTIC_ENUMS:
-        node = semantic_classes[name]
+    lines.extend(["## API values", ""])
+    model_classes = _class_nodes(ROOT / "pyflumeng" / "models.py")
+    for name in ENUM_NAMES:
+        node = model_classes[name]
         lines.extend([f"### `{name}`", ""])
         if _first_line(node):
             lines.extend([_first_line(node), ""])
@@ -201,15 +177,6 @@ def generate() -> str:
         for member, value in _enum_values(node):
             lines.append(f"| `{member}` | `{value}` |")
         lines.append("")
-
-    semantic_functions = _function_nodes(semantics_path)
-    lines.extend(["### Payload and bitmask helpers", ""])
-    for name in SEMANTIC_FUNCTIONS:
-        node = semantic_functions[name]
-        lines.append(f"- `{name}{_signature(node)}`")
-        if _first_line(node):
-            lines.append(f"  {_first_line(node)}")
-    lines.append("")
 
     lines.extend(
         [
@@ -219,7 +186,6 @@ def generate() -> str:
             "",
         ]
     )
-    model_classes = _class_nodes(ROOT / "pyflumeng" / "models.py")
     for name, node in model_classes.items():
         if name == "FlumeModel":
             continue

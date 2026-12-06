@@ -1,63 +1,44 @@
 # Notifications
 
-Use `FlumeClient.list_notifications()` with either `PersonalAuth` or `PortalAuth`:
+Use `FlumeClient.list_notifications()` with `PersonalAuth` or `PortalAuth`:
 
 ```python
 from pyflumeng import FlumeClient, PersonalAuth
 
-auth = PersonalAuth("email", "password", "client_id", "client_secret")
-client = FlumeClient(auth)
-notifications = client.list_notifications(read=False)
+client = FlumeClient(PersonalAuth("email", "password", "client_id", "client_secret"))
+for notification in client.list_notifications(read=False):
+    print(notification.id, notification.extra)
 ```
 
-The client follows every page. Use `iter_pages()` if you need page-by-page processing. `get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
-
-## Notification preferences
-
-Portal notification subscriptions store their enabled categories in one integer
-bitmask. `NotificationPreference` names the bits currently present in the web
-portal: Usage Alert (`1`), Budget (`2`), General (`4`), Connection (`8`),
-Battery (`16`), and Device Moved (`32`). A live subscription used mask `127`,
-which includes an additional currently unnamed bit `64`. PyFlumeNG therefore
-never reconstructs the whole mask from the known enum.
+The SDK follows pagination. Flume's individual notification GET endpoint
+returns 404, so callers should search the collection if they need one ID.
+Notification updates and deletions require `PortalAuth`:
 
 ```python
-from pyflumeng import FlumeClient, NotificationPreference, PortalAuth
+from pyflumeng import PortalAuth
 
-portal_client = FlumeClient(PortalAuth("email", "password"))
-subscription = portal_client.list_notification_subscriptions()[0]
-print(subscription.unknown_notification_bits)  # preserves e.g. 64
-
-portal_client.set_subscription_notification_preference(
-    subscription.id,
-    NotificationPreference.BATTERY,
-    False,
-)
+portal = FlumeClient(PortalAuth("email", "password"))
+portal.update_notification("notification_id", {"read": True})
 ```
 
-`set_subscription_notification_preference()` first reads the current mask,
-changes only the selected known bit, and PATCHes the resulting integer. Unknown
-bits remain untouched. Subscription mutations require `PortalAuth`.
+`Notification.extra.query` contains typed query metadata when provided by the
+API. Applications can submit an explicit `client.query()` request using that
+window if they want additional usage samples.
 
-## Usage-alert notification detail
+## Subscription preferences
 
-Usage-alert notifications may contain `extra.query` with `bucket`,
-`since_datetime`, `until_datetime`, and `tz`. The portal re-runs that window
-through the device query endpoint with `operation="AVG"` and
-`units="GALLONS"`. PyFlumeNG exposes the same behavior:
+Notification subscriptions expose the server's `notification_types` bitmask.
+`NotificationPreference` names the currently known flags. Preserve other bits
+when changing an existing mask:
 
 ```python
-notification = client.get_notification("notification_id")
-if notification is not None:
-    detail = client.get_notification_usage_detail(notification)
-    if detail is not None:
-        print(detail.average_gpm, detail.duration_minutes)
+from pyflumeng import NotificationPreference
+
+subscription = portal.get_subscription("subscription_id")
+if subscription is not None:
+    mask = subscription.notification_types & ~int(NotificationPreference.BATTERY)
+    portal.update_subscription(subscription.id, {"notification_types": mask})
 ```
 
-`build_notification_usage_query()` exposes the exact query payload without
-sending it. `get_notification_usage_detail()` returns a typed
-`NotificationUsageDetail`; sparse budget/general notifications with no usable
-query return `None` rather than inventing values.
-
-All exact signatures and return types are generated in the
-[API reference](api-reference.md).
+The SDK does not automatically read, modify, or persist this bitmask as a
+single operation. `update_subscription()` requires `PortalAuth`.

@@ -80,10 +80,10 @@ def main() -> None:
     name = rule.name or "Unnamed rule"
     print(f"\nSetting {name!r} to {_state_label(state).strip()}...")
     print(
-        client.set_usage_alert_rule_active(
+        client.update_usage_alert_rule(
             str(device.id),
             str(rule.id),
-            state,
+            {"active": state},
         )
     )
     print(f"Done. {name!r} is now {_state_label(state).strip()}.")
