@@ -7,7 +7,8 @@ field is retained in the model and included by :meth:`to_dict`.
 
 from collections.abc import MutableMapping
 from copy import deepcopy
-from enum import IntFlag
+from datetime import datetime
+from math import floor
 from typing import (
     Any,
     Callable,
@@ -25,22 +26,16 @@ from typing import (
     overload,
 )
 
+from .semantics import (
+    NotificationPreference,
+    set_notification_preference_bit,
+    unknown_notification_preference_bits,
+)
 from .types import JSONDict, JSONValue, ResourceId
 
 ModelT = TypeVar("ModelT", bound="FlumeModel")
 ResponseT = TypeVar("ResponseT")
 ModelFactory = Callable[[Mapping[str, Any]], "FlumeModel"]
-
-
-class NotificationPreference(IntFlag):
-    """Known notification-subscription bitmask values returned by the API."""
-
-    USAGE_ALERT = 1
-    BUDGET = 2
-    GENERAL = 4
-    CONNECTION = 8
-    BATTERY = 16
-    DEVICE_MOVED = 32
 
 
 class FlumeModel(MutableMapping[str, Any]):
@@ -222,6 +217,12 @@ class User(FlumeModel):
         "plan": None,
         "referral_link": None,
     }
+
+    @property
+    def name(self) -> str:
+        return " ".join(
+            part for part in (self.first_name, self.last_name) if part
+        ).strip()
 
 
 class UserPlan(FlumeModel):
@@ -488,6 +489,22 @@ class NotificationQuery(FlumeModel):
         "units": None,
     }
 
+    @property
+    def duration_seconds(self) -> Optional[float]:
+        """Return the query-window duration when both timestamps are parseable."""
+        try:
+            since = datetime.fromisoformat(self.since_datetime.replace("Z", "+00:00"))
+            until = datetime.fromisoformat(self.until_datetime.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return max((until - since).total_seconds(), 0.0)
+
+    @property
+    def duration_minutes(self) -> Optional[float]:
+        """Return the query-window duration in minutes."""
+        seconds = self.duration_seconds
+        return None if seconds is None else seconds / 60.0
+
 
 class NotificationExtra(FlumeModel):
     """Known fields in the portal notification ``extra`` object."""
@@ -530,6 +547,16 @@ class UsageAlertQuery(FlumeModel):
         "tz": "",
     }
 
+    @property
+    def duration_minutes(self) -> Optional[float]:
+        """Return alert-window duration in minutes when timestamps are parseable."""
+        try:
+            since = datetime.fromisoformat(self.since_datetime.replace("Z", "+00:00"))
+            until = datetime.fromisoformat(self.until_datetime.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return max((until - since).total_seconds(), 0.0) / 60.0
+
 
 class UsageAlert(FlumeModel):
     """Triggered usage-alert event."""
@@ -550,6 +577,36 @@ class UsageAlert(FlumeModel):
         "event_rule_name": None,
     }
     nested = {"query": UsageAlertQuery}
+
+
+class NotificationUsageDetail(FlumeModel):
+    """Portal-style AVG re-query details for a usage-alert notification."""
+
+    notification_id: Optional[ResourceId]
+    device_id: Optional[ResourceId]
+    request_id: str
+    bucket: str
+    since_datetime: str
+    until_datetime: str
+    tz: str
+    units: str
+    duration_minutes: Optional[float]
+    average_gpm: Optional[float]
+    samples: List[float]
+
+    defaults = {
+        "notification_id": None,
+        "device_id": None,
+        "request_id": "",
+        "bucket": "",
+        "since_datetime": "",
+        "until_datetime": "",
+        "tz": "",
+        "units": "GALLONS",
+        "duration_minutes": None,
+        "average_gpm": None,
+        "samples": [],
+    }
 
 
 class QueryResult(FlumeModel):
@@ -602,7 +659,7 @@ class UsageAlertSchedule(FlumeModel):
 
 
 class UsageAlertRule(FlumeModel):
-    """Portal usage-alert rule returned by the API."""
+    """Portal usage-alert rule, including portal-derived display helpers."""
 
     id: Optional[ResourceId]
     device_id: Optional[ResourceId]
@@ -640,6 +697,25 @@ class UsageAlertRule(FlumeModel):
         "schedules": UsageAlertSchedule,
     }
 
+    @property
+    def duration_hour_min(self) -> Dict[str, int]:
+        return {"hour": self.duration // 60, "min": self.duration % 60}
+
+    @duration_hour_min.setter
+    def duration_hour_min(self, value: Mapping[str, int]) -> None:
+        self.duration = 60 * value["hour"] + value["min"]
+
+    @property
+    def notify_every_day_hour(self) -> Dict[str, int]:
+        return {
+            "day": self.notify_every // (60 * 24),
+            "hour": (self.notify_every // 60) % 24,
+        }
+
+    @notify_every_day_hour.setter
+    def notify_every_day_hour(self, value: Mapping[str, int]) -> None:
+        self.notify_every = 24 * value["day"] * 60 + 60 * value["hour"]
+
 
 class Budget(FlumeModel):
     """Daily, weekly, or monthly water budget."""
@@ -665,6 +741,47 @@ class Budget(FlumeModel):
         "end_date": None,
         "recur_multiplier": None,
     }
+
+    @property
+    def target(self) -> float:
+        """Return the configured budget target as a float."""
+        return float(self.value)
+
+    @property
+    def used(self) -> Optional[float]:
+        """Return usage accumulated in the budget period, when reported."""
+        return None if self.actual is None else float(self.actual)
+
+    @property
+    def remaining(self) -> Optional[float]:
+        """Return target minus actual usage; negative values indicate overage."""
+        if self.actual is None:
+            return None
+        return self.target - float(self.actual)
+
+    @property
+    def percentage_used(self) -> Optional[float]:
+        """Return actual usage as a percentage of the configured target."""
+        if self.actual is None or self.target <= 0:
+            return None
+        return (float(self.actual) / self.target) * 100.0
+
+    @property
+    def is_over_budget(self) -> Optional[bool]:
+        """Return whether actual usage exceeds the target, when actual is known."""
+        if self.actual is None:
+            return None
+        return float(self.actual) > self.target
+
+    @property
+    def threshold_percentages(self) -> List[int]:
+        """Convert absolute API thresholds back to portal-style percentages."""
+        if self.target <= 0:
+            return []
+        return [
+            int(floor(float(value) / self.target * 100.0 + 0.5))
+            for value in self.thresholds
+        ]
 
 
 class SubscriptionAlertInfo(FlumeModel):
@@ -704,6 +821,35 @@ class Subscription(FlumeModel):
     }
 
     nested = {"alert_info": SubscriptionAlertInfo}
+
+    @property
+    def unknown_notification_bits(self) -> int:
+        """Return live subscription bits unnamed by the current portal bundle."""
+        return unknown_notification_preference_bits(self.notification_types)
+
+    def has_notification_type(
+        self, notification_type: Union[int, NotificationPreference]
+    ) -> bool:
+        return bool(self.notification_types & int(notification_type))
+
+    def enable_notification_type(
+        self, notification_type: Union[int, NotificationPreference]
+    ) -> None:
+        self.notification_types |= int(notification_type)
+
+    def disable_notification_type(
+        self, notification_type: Union[int, NotificationPreference]
+    ) -> None:
+        self.notification_types &= ~int(notification_type)
+
+    def set_notification_preference(
+        self, preference: NotificationPreference, enabled: bool
+    ) -> int:
+        """Toggle one known bit in-place while retaining unknown subscription bits."""
+        self.notification_types = set_notification_preference_bit(
+            self.notification_types, preference, enabled
+        )
+        return self.notification_types
 
 
 class DoNotAlertSchedule(FlumeModel):
@@ -870,6 +1016,56 @@ class SpanType(FlumeModel):
         "can_relabel": False,
         "can_view": False,
     }
+
+
+class UsageBreakdownCategory(FlumeModel):
+    """Aggregated usage for one span classification."""
+
+    type: str
+    display_name: str
+    usage: float
+    percentage: float
+    span_count: int
+
+    defaults = {
+        "type": "",
+        "display_name": "",
+        "usage": 0.0,
+        "percentage": 0.0,
+        "span_count": 0,
+    }
+
+    @property
+    def rounded_percentage(self) -> int:
+        """Return the whole-number percentage used by the portal dashboard."""
+        return int(round(self.percentage))
+
+
+class UsageBreakdown(FlumeModel):
+    """Dashboard-ready usage totals aggregated from classified spans."""
+
+    since_datetime: str
+    until_datetime: str
+    units: str
+    total_usage: float
+    categories: List[UsageBreakdownCategory]
+
+    defaults = {
+        "since_datetime": "",
+        "until_datetime": "",
+        "units": "gallons",
+        "total_usage": 0.0,
+        "categories": [],
+    }
+    nested = {"categories": UsageBreakdownCategory}
+
+    def category(self, span_type: str) -> Optional[UsageBreakdownCategory]:
+        """Return one classification by its API span type."""
+        normalized = span_type.upper()
+        return next(
+            (category for category in self.categories if category.type == normalized),
+            None,
+        )
 
 
 class Leak(FlumeModel):

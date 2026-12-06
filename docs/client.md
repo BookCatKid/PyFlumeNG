@@ -1,93 +1,228 @@
 # FlumeClient
 
-`FlumeClient` is the synchronous API client for Flume water monitors. It
-supports the documented Personal API and additional customer-portal endpoints.
-Use `PersonalAuth` for the Personal API and `PortalAuth` for portal access.
+`FlumeClient` is the main interface for new PyFlumeNG code. Named methods cover
+the documented Personal API and the endpoint families used by Flume's customer
+portal.
+
+It accepts either `PersonalAuth` or `PortalAuth`. The auth object does not
+select a completely different client API. Most user-scoped reads work with
+either token; methods that perform known portal-only writes explicitly require
+the `portal_writes` capability.
 
 ```python
-from pyflumeng import FlumeClient, PersonalAuth
+import pyflumeng
 
-client = FlumeClient(PersonalAuth("email", "password", "client_id", "client_secret"))
-for device in client.list_devices():
-    print(device.id, device.name)
+auth = pyflumeng.PortalAuth(
+    username="your_email",
+    password="your_password",
+)
+client = pyflumeng.FlumeClient(auth)
+
+devices = client.list_devices()
+device_id = "sensor_device_id"
+rules = client.list_usage_alert_rules(device_id)
+accuracy = client.list_meter_accuracy(device_id)
 ```
 
-`FlumeClient` handles authentication refresh, HTTP requests, response errors,
-and pagination. It returns results directly; it does not poll, cache usage
-statistics, or manage application state.
+The example uses `PortalAuth` because it gives access to both ordinary reads
+and the portal surface. You could replace it with `PersonalAuth` for ordinary
+reads such as `list_devices()`, `list_notifications()`, `get_current_flow()`,
+and queries.
 
-## Usage queries
+## User-scoped reads with either token
 
-`get_usage_history()` queries water usage over a caller-specified time range
-and returns `list[UsageSample]`:
+Use `list_devices()`, `list_notifications()`, `list_leaks()`, `get_current_flow()`, and `query()` regardless of authentication mode. `list_leaks()` returns `list[Leak]`, even when Flume supplies only one active leak.
+
+Some additional reads (spans, integration resources, and meter accuracy) are portal-only. Known portal-only writes check capabilities locally before sending requests.
+
+### Usage history and appliance samples
+
+`get_usage_history()` uses Flume's documented device query endpoint to return
+typed time-series samples without hand-building the request payload:
 
 ```python
 samples = client.get_usage_history(
-    "sensor_device_id",
-    since_datetime="2026-12-01 00:00:00",
-    until_datetime="2026-12-02 00:00:00",
-    bucket="HR",
-    operation="SUM",
-    units="GALLONS",
+    device_id,
+    "2026-12-01 00:00:00",
+    "2026-12-02 00:00:00",
+    "MIN",
+    group_multiplier=30,
+    types=("ALL", "IRRIGATION"),
 )
+
 for sample in samples:
-    print(sample.datetime, sample.value)
+    print(sample.datetime, sample.value, sample.types)
 ```
 
-The date strings are in the device's local time, without a UTC offset.
-`bucket` supports `MIN`, `HR`, `DAY`, `MON`, and `YR`; use `group_multiplier`
-or `types` for grouped intervals and appliance classifications.
-For multiple or custom queries, call `query(device_id, payload)` with the API's
-request body. The client batches queries in groups of ten.
+`bucket` accepts `MIN`, `HR`, `DAY`, `MON`, or `YR`.
+`group_multiplier` combines adjacent buckets; `sort_direction` controls
+ordering. `operation` can request an aggregate such as `SUM` or `AVG`;
+aggregate samples have a value but no timestamp. Date strings represent the
+device's local time, without a UTC offset.
 
-## Portal resources
+Appliance classification requires an installation supported by Flume and
+typically becomes available only for completed days. When you omit `ALL` from
+the appliance types, a sample may have no overall `value`. For custom device-query payloads, see [Usage queries](data.md). See also
+[Flume's query guide](https://flumetech.readme.io/docs/querying-samples) and
+[appliance filters](https://flumetech.readme.io/docs/querying-by-appliance).
 
-The same client offers typed resource reads for locations, notifications,
-usage-alert rules, schedules, budgets, subscriptions, integrations, spans,
-and diagnostics. For example:
+### Usage spans
+
+The portal span endpoint requires a time window, units, and a comma-separated
+classification filter. `list_spans()` now builds that request explicitly
+instead of accepting an undocumented bag of query parameters:
 
 ```python
-from pyflumeng import FlumeClient, PortalAuth
-
-portal = FlumeClient(PortalAuth("email", "password"))
-for rule in portal.list_usage_alert_rules("sensor_device_id"):
-    print(rule.id, rule.active)
-
-spans = portal.list_spans(
-    "sensor_device_id",
-    since_datetime="2026-12-01 00:00:00",
-    until_datetime="2026-12-02 00:00:00",
-    span_types=("OUTDOOR", "IRRIGATION"),
+spans = client.list_spans(
+    device_id,
+    since_datetime="2026-09-01 00:00:00",
+    until_datetime="2026-09-02 00:00:00",
 )
+
 for span in spans:
     print(span.type, span.total)
+    for sample in span.data:
+        print(sample.datetime, sample.value)
 ```
 
-`list_spans()` requires an explicit classification filter, rather than
-selecting the web portal's dashboard categories on behalf of the caller.
-Known portal-only mutations, such as updating rules, schedules, shared
-access, and budgets, require `PortalAuth`.
+The date strings use the exact `YYYY-MM-DD HH:MM:SS` format used by Flume's
+current customer portal. `units` defaults to `"gallons"`. If `span_types` is
+omitted, PyFlumeNG sends the known portal classification set (`IRRIGATION`,
+`OUTDOOR`, `INDOOR`, `SHOWER`, `TOILET`, `SOFTENER`, `CLOTHES_WASHER`,
+`DISH_WASHER`, `POOL`, and `REVERSE_OSMOSIS`). Pass your own sequence of strings
+to filter it.
 
-Use the endpoint methods with the actual JSON payloads accepted by Flume:
+Live portal responses contained `id`, `type`, `start`, `end`, `data`,
+`is_editable`, `max_flowrate`, `mode_gpm`, `origin`, `total`, `value`, and
+`version`. Each `data` entry is a typed `SpanDataPoint` with `datetime` and a
+numeric `value`. PersonalAuth returned 404 for this endpoint during live
+validation, while PortalAuth returned the span data on a supported device.
+
+For dashboards, `get_usage_breakdown()` performs the portal-specific
+aggregation step and returns a typed `UsageBreakdown` instead of making callers
+reconstruct it themselves:
 
 ```python
-portal.update_usage_alert_rule(
-    "sensor_device_id", "rule_id", {"active": False}
+breakdown = client.get_usage_breakdown(
+    device_id,
+    since_datetime="2026-09-01 00:00:00",
+    until_datetime="2026-09-07 00:00:00",
 )
-portal.update_subscription("subscription_id", {"notification_types": 111})
-portal.update_span("sensor_device_id", "span_id", {"type": "IRRIGATION"})
+
+print(breakdown.total_usage)
+for category in breakdown.categories:
+    print(category.display_name, category.usage, category.rounded_percentage)
 ```
 
-The SDK preserves unknown fields in its typed models and their `to_dict()`
-representations. It does not calculate dashboard totals or construct portal
-form submissions; applications control those decisions.
+The denominator is **not** the sum of classified span totals. PyFlumeNG sends a
+whole-window device query using the same live-verified shape as Flume's query
+API (`bucket="MON"`, `operation="SUM"`) and uses that result as
+`total_usage`. Raw `IRRIGATION` and `OUTDOOR` span totals are rolled into the
+single displayed `Outdoor` category. `Indoor` is derived as the residual
+whole-house total after subtracting every other displayed classified category;
+the live account returned no raw `INDOOR` spans even while the portal displayed
+Indoor usage. Explicit categories such as Shower, Toilet, Clothes Washer, and
+Dishwasher remain direct sums of their raw classified spans.
 
-## Lower-level operations
+Categories are sorted by usage descending and expose the displayed
+classification key, display name, usage, exact percentage against the
+whole-window query total, whole-number dashboard percentage, and contributing
+span count. A derived Indoor category has `span_count == 0`. Passing
+`location_id` lets PyFlumeNG use Flume's current `SpanType` display metadata;
+omit it to avoid that extra request and use the built-in portal labels/readable
+fallback instead.
 
-`list_all()` follows pagination and returns resource models. Use `iter_pages()`
-for individual pages, `response()` for a typed response envelope, `request()`
-for arbitrary API routes, and `raw_response()` to obtain a `requests.Response`.
+### Budget progress
 
-The client tracks the latest server-advertised quota in `client.rate_limit`.
-Flume's customer-portal endpoints are undocumented and may change independently
-of this SDK. See the [API reference](api-reference.md) for all resource methods.
+`Budget.value` is the configured target and `Budget.actual` is usage reported
+for the current budget period. Convenience properties make those fields easier
+to expose as dashboard entities without changing the serialized API payload:
+
+```python
+budget = client.list_budgets(device_id)[0]
+print(budget.used, budget.target)
+print(budget.percentage_used)
+print(budget.remaining, budget.is_over_budget)
+```
+
+`used`, `remaining`, `percentage_used`, and `is_over_budget` are `None` when
+Flume has not supplied an `actual` value. `percentage_used` is also `None` for
+a zero/non-positive target.
+
+Budget writes use absolute usage values in the API even though the portal form
+shows percentages. `build_budget_payload()` and
+`create_budget_configured()`/`update_budget_configured()` accept percentage
+thresholds and convert them with the portal formula
+`round(percentage * value / 100)`. `Budget.threshold_percentages` performs the
+reverse conversion for display. `BudgetPeriod` contains the three portal form
+types: `DAILY`, `WEEKLY`, and `MONTHLY`.
+
+### Settings semantics
+
+The high-level settings helpers intentionally keep the audited routes while
+removing raw-payload work for common operations. Examples include
+`list_emergency_contacts()` plus emergency-contact create/update/delete,
+`share_location()`/`unshare_location()`, `update_span()`, typed
+`get_location_profiles()`, and `list_meter_accuracy()`. Emergency contacts are
+modeled as subscriptions and use the portal's email `alert_info` structure.
+
+Audited portal-only mutation helpers enforce `portal_writes` even when using
+their clean unprefixed names. This includes budget writes, subscriptions and
+emergency contacts, shared access, span relabel/update, Do Not Alert and usage
+rule writes, and meter-accuracy submissions. Reads remain usable with either
+auth mode where the server permits them.
+
+Configured custom usage-alert helpers also enforce the live backend's
+cross-field repeat constraint: `notify_every >= 2 * duration`. Omitting
+`notify_every` selects exactly `2 * duration`, while explicit smaller values are
+rejected locally. The separately audited field limits remain 40.9 GPM maximum
+flow and 1439 minutes maximum duration.
+
+For writes where the portal's broader token is known to be required,
+`FlumeClient` checks the auth capability before making the request. Examples
+include portal usage-alert rule writes and portal notification/location/account
+mutations. See [Authentication](auth.md) for the auth model.
+
+The client covers users and account updates; devices, current flow and queries;
+locations and profiles; notifications; usage alerts, rules and do-not-alert
+schedules; leaks; budgets and subscriptions; emergency contacts and shared
+access; integrations and shutoff valves; spans and classifications; feedback;
+meter accuracy and support conversations; purchase options; insurers;
+professional services; generated API clients; contacts; and Stripe/subscription
+operations.
+
+List methods use `list_all()` and follow pagination until all records are
+returned. Use `iter_pages()` when page boundaries or response metadata matter.
+Use `response()` for a typed Flume envelope, `request()` for an unwrapped future
+route that does not yet have a named helper, and `raw_response()` when the
+underlying `requests.Response` is required.
+
+Every response also updates `client.rate_limit` when Flume supplies
+`X-RateLimit-*` headers. Portal responses have been observed advertising a
+72,000-request quota. Live reset epochs vary and are not a fixed local-midnight
+boundary; see [Authentication](auth.md) for the exact observed headers and
+polling implications.
+
+## Typed results
+
+Named methods model known response fields rather than returning anonymous JSON
+for every resource. For example:
+
+```python
+devices = client.list_devices()  # list[Device]
+alerts = client.list_usage_alerts()  # list[UsageAlert]
+rules = client.list_usage_alert_rules(device_id)  # list[UsageAlertRule]
+accuracy = client.list_meter_accuracy(device_id)  # list[AccuracyResult]
+```
+
+On a live supported meter, `list_meter_accuracy()` returned a one-item list
+whose object contained exactly `type`, `title`, and `description`. The model
+also has optional comparison fields because related accuracy flows may return
+them, but callers should not assume those fields are present on the GET.
+
+Known fields are discoverable in an IDE and checked by static type checkers.
+Models remain open to new fields added by Flume: unknown response keys remain
+available and are preserved by `to_dict()`.
+
+The [generated API reference](api-reference.md) is the canonical inventory of
+public signatures and typed model fields.

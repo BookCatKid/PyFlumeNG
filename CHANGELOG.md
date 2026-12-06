@@ -8,7 +8,7 @@ Early public API correction. **This release intentionally changes interfaces fro
 - Remove the redundant `FlumeData` usage snapshot; use `FlumeClient.query()` or `get_usage_history()` for water usage.
 - Make collection return types consistent (`list_leaks()` returns a list), provide proper mutable mapping models, and expose `FlumeResponseError` at package root.
 - Classify malformed OAuth responses consistently and support `on_token_change` for both authentication methods.
-- Keep endpoint-oriented methods and typed API models; remove dashboard rollups, portal-form payload builders, derived UI fields, and redundant read/modify/write helpers. Applications control query windows and request payloads.
+- Consolidate duplicate payload-builder and resource method names, while retaining the implemented endpoint coverage.
 
 ## 1.0.0
 

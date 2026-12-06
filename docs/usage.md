@@ -1,58 +1,88 @@
 # Usage alerts and rules
 
-Use `list_usage_alerts()` for triggered alerts and `list_usage_alert_rules()`
-for rules configured on a device. Reads work with either authentication mode;
-rule mutations require `PortalAuth`.
+Both authentication modes can read usage alerts and rules. The example uses `PortalAuth` because creating, modifying, and deleting rules requires the portal token:
 
 ```python
 from pyflumeng import FlumeClient, PortalAuth
 
 client = FlumeClient(PortalAuth("email", "password"))
-device_id = "sensor_device_id"
+device_id = "device_id"
+
+alerts = client.list_usage_alerts()
 for rule in client.list_usage_alert_rules(device_id):
     print(rule.id, rule.name, rule.active)
 ```
 
-## Rule operations
+## Writing rules
 
-Create, update, or delete rules by passing the API payload explicitly:
-
-```python
-client.create_usage_alert_rule(device_id, {
-    "name": "Continuous flow",
-    "flow_rate": 2.0,
-    "duration": 30,
-    "notify_every": 60,
-    "active": True,
-    "advanced_low_flow": False,
-})
-client.update_usage_alert_rule(device_id, "rule_id", {"active": False})
-client.delete_usage_alert_rule(device_id, "rule_id")
-```
-
-The Portal API requires `notify_every` to be at least twice `duration` for
-custom rules, with both values expressed in minutes. The built-in Smart Leak
-rule uses a different payload: its edits omit `name`, `flow_rate`, and
-`shutoff_config`. Flume validates the payload server-side.
-
-## Schedules and related endpoints
-
-`list_do_not_alert_schedules()`, `get_do_not_alert_schedule()`,
-`create_do_not_alert_schedule()`, `update_do_not_alert_schedule()`, and
-`delete_do_not_alert_schedule()` operate on schedule resources.
-
-`update_rule_schedules()` updates a rule's schedule associations. For an
-individual associated schedule, `update_rule_schedule()` sends a PATCH to the
-corresponding resource:
+Create a custom rule with validated arguments rather than hand-building its JSON payload:
 
 ```python
-client.update_rule_schedule(
-    device_id, "rule_id", "schedule_id", {"active": False}
+client.create_usage_alert_rule_configured(
+    device_id,
+    name="Continuous flow",
+    flow_rate=2.0,
+    duration=30,
 )
 ```
 
-`UsageAlertRule.schedules` contains typed schedule associations. The full
-`DoNotAlertSchedule` resource has its own fields and recurrence rule.
+To disable an existing rule, call `client.set_usage_alert_rule_active(device_id, "rule_id", False)`. Known portal-only writes raise `FlumeCapabilityError` when attempted with `PersonalAuth`.
 
-For arbitrary query windows, use `client.get_usage_history()` or
-`client.query()` as documented in [Usage queries](data.md).
+## Schedules and related portal operations
+
+`FlumeClient` exposes the broader portal surface: event rules, usage-alert rule
+CRUD, do-not-alert schedules, rule/schedule association, and shutoff
+configuration. `UsageAlertRule.schedules` is modeled as
+`list[UsageAlertSchedule]` and serializes back through `to_dict()`. The nested
+schedule association returned on a rule is a compact object with
+`schedule_id`, `active`, `name`, and `description`; it is different from the
+full `DoNotAlertSchedule` resource returned by the do-not-alert schedule
+endpoint.
+
+List schedules and inspect their settings with the same client:
+
+```python
+for schedule in client.list_do_not_alert_schedules(device_id):
+    print(schedule.id, schedule.name)
+```
+
+Use `create_do_not_alert_schedule()`, `update_do_not_alert_schedule()`, and `delete_do_not_alert_schedule()` to manage them. These writes also require `PortalAuth`.
+
+## Structured alert history
+
+`client.list_usage_alerts()` is the typed form of
+`GET /users/{user_id}/usage-alerts`. Each `UsageAlert` includes a nested
+`UsageAlertQuery` with the stored request ID, bucket, local since/until strings,
+and timezone, plus a `duration_minutes` convenience property when the timestamps
+are parseable.
+
+## Validated rule payloads
+
+For custom rules, `build_usage_alert_rule_payload()` and the configured
+create/update helpers enforce the current portal form: a 1–32 character name,
+flow rate from 0 through 40.9 gallons/minute, duration from 5 through 1439
+minutes, and repeat notification interval no greater than 20100 minutes. Live
+API validation adds one rule the portal form itself does not make obvious:
+`notify_every` must be at least **twice the rule duration**. For example,
+`duration=60` accepts `notify_every=120` but rejects `119`; the maximum tested
+duration `1439` accepts `2878` but rejects `2877`. Violating this live backend
+constraint produces HTTP 400 / API code 94 rather than a useful field-level
+validation message.
+
+If `notify_every` is omitted for a custom rule, PyFlumeNG now chooses the safe
+minimum automatically: `2 * duration`. Passing an explicit smaller value raises
+`ValueError` before any request is sent. This avoids the previous default of
+zero, which the backend rejects for ordinary custom-rule creation.
+
+The built-in Smart Leak rule is deliberately different. The portal does not
+send `name`, `flow_rate`, or `shutoff_config` when editing an
+`advanced_low_flow` rule. Use `build_smart_leak_rule_payload()` or
+`update_smart_leak_rule_configured()` to avoid sending those fields.
+
+For Do Not Alert schedules,
+`build_do_not_alert_schedule_payload()`/the configured CRUD helpers accept
+weekdays `SU` through `SA`, normalize times to `HH:mm:ss`, require at least four
+minutes between start and end, and constrain weekly interval to 1–10. Empty
+`span_types` is omitted exactly like the portal form.
+
+See the [API reference](api-reference.md) for every method and return type.

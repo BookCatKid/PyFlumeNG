@@ -10,6 +10,7 @@ from pyflumeng import (
     Device,
     FlumeClient,
     FlumeResponseError,
+    NotificationUsageDetail,
     PersonalAuth,
     PortalAuth,
 )
@@ -79,8 +80,8 @@ def test_fields_named_like_mapping_methods_are_preserved():
     assert serialized["values"] == [{"id": 2}]
     assert isinstance(serialized["update"], dict)
     assert serialized["update"] == {"id": 3}
-    device = Device({"samples": [2.0]})
-    assert list(device.values()) == [[2.0]]
+    details = NotificationUsageDetail({"samples": [2.0]})
+    assert list(details.values()) == [[2.0]]
 
 
 def test_all_active_leaks_are_returned(requests_mock):

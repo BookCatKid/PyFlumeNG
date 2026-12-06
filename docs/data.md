@@ -46,4 +46,4 @@ result = client.query(
 print(result[0].to_dict())
 ```
 
-These examples use `PersonalAuth`, but the same reads work with `PortalAuth`. Use `client.get_current_flow(device_id)` for current flow, or `list_spans()` with explicit classification filters for portal span data. See the [client guide](client.md).
+These examples use `PersonalAuth`, but the same reads work with `PortalAuth`. Use `client.get_current_flow(device_id)` for current flow. Portal users can also retrieve classified usage with `list_spans()` and `get_usage_breakdown()`, described in the [client guide](client.md).

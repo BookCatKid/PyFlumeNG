@@ -76,57 +76,107 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_password(payload: JSONDict) -> JSONValue`
 - `update_email(payload: JSONDict) -> JSONValue`
 - `list_notifications(**params: JSONValue) -> List[Notification]`
+- `get_notification(notification_id: ResourceId) -> Optional[Notification]`
+  Return one notification by ID using the collection route.
 - `update_notification(notification_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `delete_notification(notification_id: ResourceId) -> JSONValue`
+- `set_notification_read(notification_id: ResourceId, read: bool = True) -> JSONValue`
+  Set notification read state using the portal's frontend payload.
+- `build_notification_usage_query(notification: Notification, units: str = 'GALLONS') -> Optional[JSONDict]`
+  Build the portal's AVG re-query for a usage-alert notification.
+- `get_notification_usage_detail(notification: Union[Notification, ResourceId], units: str = 'GALLONS') -> Optional[NotificationUsageDetail]`
+  Re-query one usage notification and return portal-style AVG detail.
 - `list_usage_alerts(**params: JSONValue) -> List[UsageAlert]`
 - `list_event_rules(device_id: ResourceId, **params: JSONValue) -> List[UsageAlertRule]`
 - `list_usage_alert_rules(device_id: ResourceId, **params: JSONValue) -> List[UsageAlertRule]`
 - `get_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId) -> Optional[UsageAlertRule]`
 - `create_usage_alert_rule(device_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `create_usage_alert_rule_configured(device_id: ResourceId, name: str, flow_rate: float, duration: int, *, notify_every: Optional[int] = None, active: bool = True, shutoff_active: Optional[bool] = None) -> JSONValue`
+  Create a validated custom rule without requiring callers to shape JSON.
 - `update_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `update_usage_alert_rule_configured(device_id: ResourceId, rule_id: ResourceId, name: str, flow_rate: float, duration: int, *, notify_every: Optional[int] = None, active: bool = True, shutoff_active: Optional[bool] = None) -> JSONValue`
+  Update a validated custom rule using the portal's editable fields.
+- `update_smart_leak_rule_configured(device_id: ResourceId, rule_id: ResourceId, duration: int, *, notify_every: int = 0, active: bool = True) -> JSONValue`
+  Update Smart Leak without sending fields the portal intentionally omits.
 - `delete_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId) -> JSONValue`
+- `set_usage_alert_rule_active(device_id: ResourceId, rule_id: ResourceId, active: bool) -> JSONValue`
 - `list_leaks(device_id: ResourceId) -> List[Leak]`
   Return all active leaks for the device.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId) -> Optional[Leak]`
 - `list_budgets(device_id: ResourceId, **params: JSONValue) -> List[Budget]`
 - `get_budget(device_id: ResourceId, budget_id: ResourceId) -> Optional[Budget]`
 - `create_budget(device_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `create_budget_configured(device_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONValue`
+  Create a budget from user-facing portal percentage thresholds.
 - `update_budget(device_id: ResourceId, budget_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `update_budget_configured(device_id: ResourceId, budget_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONValue`
+  Update a budget from user-facing portal percentage thresholds.
 - `delete_budget(device_id: ResourceId, budget_id: ResourceId) -> JSONValue`
 - `list_subscriptions(**params: JSONValue) -> List[Subscription]`
+- `list_notification_subscriptions(**params: JSONValue) -> List[Subscription]`
+  List ordinary (non-emergency) notification subscriptions.
+- `list_emergency_contacts(**params: JSONValue) -> List[Subscription]`
+  List emergency contacts modeled as location subscriptions.
 - `get_subscription(subscription_id: ResourceId) -> Optional[Subscription]`
 - `create_location_subscription(location_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `create_emergency_contact(location_id: ResourceId, contact_name: str, email_address: str) -> JSONValue`
+  Create the email subscription shape used for an emergency contact.
 - `update_subscription(subscription_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `set_subscription_notification_preference(subscription_id: ResourceId, preference: NotificationPreference, enabled: bool) -> int`
+  Toggle one known preference without dropping unknown bits such as live bit 64.
+- `update_emergency_contact(subscription_id: ResourceId, contact_name: str, email_address: str) -> JSONValue`
+  Update an emergency-contact subscription with the portal payload.
 - `delete_subscription(subscription_id: ResourceId) -> JSONValue`
+- `delete_emergency_contact(subscription_id: ResourceId) -> JSONValue`
+  Delete an emergency contact through its subscription resource.
 - `create_stripe_portal(return_url: str) -> JSONValue`
 - `subscribe(return_url: str) -> JSONValue`
 - `list_do_not_alert_schedules(device_id: ResourceId, **params: JSONValue) -> List[DoNotAlertSchedule]`
 - `get_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> Optional[DoNotAlertSchedule]`
   Fetch one Do Not Alert schedule.
 - `create_do_not_alert_schedule(device_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `create_do_not_alert_schedule_configured(device_id: ResourceId, name: str, start_time: str, end_time: str, weekdays: Sequence[Union[str, DoNotAlertWeekday]], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONValue`
+  Create a validated weekly Do Not Alert schedule.
 - `update_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `update_do_not_alert_schedule_configured(device_id: ResourceId, schedule_id: ResourceId, name: str, start_time: str, end_time: str, weekdays: Sequence[Union[str, DoNotAlertWeekday]], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONValue`
+  Update a validated weekly Do Not Alert schedule.
 - `delete_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> JSONValue`
 - `update_rule_schedules(device_id: ResourceId, rule_id: ResourceId, payload: JSONDict) -> JSONValue`
-- `update_rule_schedule(device_id: ResourceId, rule_id: ResourceId, schedule_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `toggle_usage_alert_schedule(device_id: ResourceId, rule_id: ResourceId, schedule_id: ResourceId, active: bool) -> JSONValue`
+  Associate a DNA schedule with a rule and set its active state.
 - `update_rule_shutoff_config(device_id: ResourceId, rule_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `list_location_access(location_id: ResourceId, **params: JSONValue) -> List[LocationAccess]`
 - `get_location_access(location_id: ResourceId, access_id: ResourceId) -> Optional[LocationAccess]`
 - `grant_location_access(location_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `share_location(location_id: ResourceId, email_address: str) -> JSONValue`
+  Grant shared location access using the portal's email payload.
 - `revoke_location_access(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
+- `unshare_location(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
+  Revoke a shared-access record.
 - `list_integrations(device_id: ResourceId, **params: JSONValue) -> List[Integration]`
 - `get_integration(device_id: ResourceId, integration_id: ResourceId) -> Optional[Integration]`
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
 - `refresh_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
 - `delete_integration(device_id: ResourceId, integration_id: Optional[ResourceId] = None, *, payload: Optional[JSONDict] = None) -> JSONValue`
   Unlink an integration using the item or collection route.
-- `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, span_types: Sequence[str], units: str = 'gallons') -> List[Span]`
+- `list_shutoff_integrations(device_id: ResourceId) -> List[Integration]`
+  List portal shutoff-valve integrations.
+- `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
   List portal usage spans for a time range and classification set.
 - `update_span(device_id: ResourceId, span_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str) -> JSONValue`
+  Set a span's type using the portal's exact payload shape.
 - `list_span_types(location_id: ResourceId, **params: JSONValue) -> List[SpanType]`
+- `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
+  Aggregate classified spans into portal-style usage categories.
 - `submit_feedback(device_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `list_meter_accuracy(device_id: ResourceId) -> List[AccuracyResult]`
 - `submit_meter_accuracy(device_id: ResourceId, payload: JSONDict) -> JSONValue`
+- `submit_meter_accuracy_readings(device_id: ResourceId, since_datetime: str, until_datetime: str, since_reading: float, until_reading: float, since_image: str, until_image: str, units: str) -> JSONValue`
+  Submit the portal meter-accuracy form payload.
 - `initiate_accuracy_conversation(payload: JSONDict) -> JSONValue`
+- `start_accuracy_conversation(message: str, since_url: str, since_datetime: str, since_reading: float, until_url: str, until_datetime: str, until_reading: float, units: str, reading_diff: float, queried_diff: float, accuracy: float) -> JSONValue`
+  Start the portal's accuracy-support conversation payload.
 - `list_purchase_options(device_id: ResourceId, **params: JSONValue) -> List[PurchaseOption]`
 - `list_pro_services(**params: JSONValue) -> List[ProService]`
 - `list_insurers(**params: JSONValue) -> List[Insurer]`
@@ -148,11 +198,11 @@ Track a baseline and the latest server-advertised quota.
 - `to_dict() -> Dict[str, Optional[Union[int, str]]]`
   Return serializable rate-limit state.
 
-## API values
+## Portal semantic helpers
 
 ### `NotificationPreference`
 
-Known notification-subscription bitmask values returned by the API.
+Known notification-subscription bits used by the current portal.
 
 | Name | Value |
 | --- | --- |
@@ -162,6 +212,47 @@ Known notification-subscription bitmask values returned by the API.
 | `CONNECTION` | `8` |
 | `BATTERY` | `16` |
 | `DEVICE_MOVED` | `32` |
+
+### `DoNotAlertWeekday`
+
+Weekday keys used by the portal's weekly Do Not Alert form.
+
+| Name | Value |
+| --- | --- |
+| `SUNDAY` | `'SU'` |
+| `MONDAY` | `'MO'` |
+| `TUESDAY` | `'TU'` |
+| `WEDNESDAY` | `'WE'` |
+| `THURSDAY` | `'TH'` |
+| `FRIDAY` | `'FR'` |
+| `SATURDAY` | `'SA'` |
+
+### `BudgetPeriod`
+
+Budget recurrence types exposed by the customer portal.
+
+| Name | Value |
+| --- | --- |
+| `DAILY` | `'DAILY'` |
+| `WEEKLY` | `'WEEKLY'` |
+| `MONTHLY` | `'MONTHLY'` |
+
+### Payload and bitmask helpers
+
+- `unknown_notification_preference_bits(mask: int) -> int`
+  Return subscription bits not named by the current portal bundle.
+- `set_notification_preference_bit(mask: int, preference: NotificationPreference, enabled: bool) -> int`
+  Toggle one known preference while preserving every unrelated/unknown bit.
+- `build_usage_alert_rule_payload(name: str, flow_rate: float, duration: int, *, notify_every: Optional[int] = None, active: bool = True, shutoff_active: Optional[bool] = None, advanced_low_flow: bool = False) -> JSONDict`
+  Build a portal-valid usage-alert rule payload.
+- `build_smart_leak_rule_payload(duration: int, *, notify_every: int = 0, active: bool = True) -> JSONDict`
+  Build only the fields the portal edits on its built-in Smart Leak rule.
+- `build_do_not_alert_schedule_payload(name: str, start_time: str, end_time: str, weekdays: Sequence[object], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONDict`
+  Build the weekly schedule object submitted by the portal form.
+- `build_budget_payload(name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONDict`
+  Build a budget payload using the portal's percentage-to-usage conversion.
+- `build_emergency_contact_payload(contact_name: str, email_address: str) -> JSONDict`
+  Build the exact subscription payload used for portal emergency contacts.
 
 ## Resource models
 
@@ -392,6 +483,24 @@ Triggered usage-alert event.
 | `query` | `Optional[UsageAlertQuery]` |
 | `event_rule_name` | `Optional[str]` |
 
+### `NotificationUsageDetail`
+
+Portal-style AVG re-query details for a usage-alert notification.
+
+| Field | Type |
+| --- | --- |
+| `notification_id` | `Optional[ResourceId]` |
+| `device_id` | `Optional[ResourceId]` |
+| `request_id` | `str` |
+| `bucket` | `str` |
+| `since_datetime` | `str` |
+| `until_datetime` | `str` |
+| `tz` | `str` |
+| `units` | `str` |
+| `duration_minutes` | `Optional[float]` |
+| `average_gpm` | `Optional[float]` |
+| `samples` | `List[float]` |
+
 ### `QueryResult`
 
 Query result whose keys are the caller-supplied request IDs.
@@ -440,7 +549,7 @@ Compact schedule association nested in a usage-alert rule.
 
 ### `UsageAlertRule`
 
-Portal usage-alert rule returned by the API.
+Portal usage-alert rule, including portal-derived display helpers.
 
 | Field | Type |
 | --- | --- |
@@ -601,6 +710,30 @@ Available span classification metadata.
 | `labeled_as` | `str` |
 | `can_relabel` | `bool` |
 | `can_view` | `bool` |
+
+### `UsageBreakdownCategory`
+
+Aggregated usage for one span classification.
+
+| Field | Type |
+| --- | --- |
+| `type` | `str` |
+| `display_name` | `str` |
+| `usage` | `float` |
+| `percentage` | `float` |
+| `span_count` | `int` |
+
+### `UsageBreakdown`
+
+Dashboard-ready usage totals aggregated from classified spans.
+
+| Field | Type |
+| --- | --- |
+| `since_datetime` | `str` |
+| `until_datetime` | `str` |
+| `units` | `str` |
+| `total_usage` | `float` |
+| `categories` | `List[UsageBreakdownCategory]` |
 
 ### `Leak`
 
