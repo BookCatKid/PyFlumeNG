@@ -4,8 +4,10 @@
 
 | | PersonalAuth | PortalAuth |
 | --- | --- | --- |
+| Credentials | Email, password, API client ID and secret | Email and password |
 | API host | `api.flumetech.com` | `api.flumewater.com` |
 | Refresh window | Two minutes before expiry | Five minutes before expiry |
+| User-scoped reads | Yes | Yes |
 | Portal-only writes | No | Yes |
 
 ```python
@@ -16,6 +18,9 @@ client = FlumeClient(personal)
 
 portal = PortalAuth("email", "password")
 portal_client = FlumeClient(portal)
+
+print(client.list_notifications())
+print(portal_client.list_notifications())
 ```
 
 Construction authenticates immediately unless a valid `flume_token` is supplied. Do not repeat the login by calling `retrieve_token()` after construction. Both auth objects automatically refresh near expiry and coordinate concurrent refreshes.

@@ -19,8 +19,9 @@ auth = pyflumeng.PortalAuth(
 client = pyflumeng.FlumeClient(auth)
 
 devices = client.list_devices()
-rules = client.list_usage_alert_rules(devices[0].id)
-accuracy = client.list_meter_accuracy(devices[0].id)
+device_id = "sensor_device_id"
+rules = client.list_usage_alert_rules(device_id)
+accuracy = client.list_meter_accuracy(device_id)
 ```
 
 The example uses `PortalAuth` because it gives access to both ordinary reads
@@ -61,7 +62,7 @@ device's local time, without a UTC offset.
 
 Appliance classification requires an installation supported by Flume and
 typically becomes available only for completed days. When you omit `ALL` from
-the appliance types, a sample may have no overall `value`. See
+the appliance types, a sample may have no overall `value`. For custom device-query payloads, see [Usage queries](data.md). See also
 [Flume's query guide](https://flumetech.readme.io/docs/querying-samples) and
 [appliance filters](https://flumetech.readme.io/docs/querying-by-appliance).
 
@@ -78,9 +79,10 @@ spans = client.list_spans(
     until_datetime="2026-09-02 00:00:00",
 )
 
-print(spans[0].type)
-print(spans[0].total)
-print(spans[0].data[0].datetime, spans[0].data[0].value)
+for span in spans:
+    print(span.type, span.total)
+    for sample in span.data:
+        print(sample.datetime, sample.value)
 ```
 
 The date strings use the exact `YYYY-MM-DD HH:MM:SS` format used by Flume's
@@ -105,7 +107,6 @@ breakdown = client.get_usage_breakdown(
     device_id,
     since_datetime="2026-09-01 00:00:00",
     until_datetime="2026-09-07 00:00:00",
-    location_id=location_id,
 )
 
 print(breakdown.total_usage)
@@ -130,15 +131,6 @@ span count. A derived Indoor category has `span_count == 0`. Passing
 `location_id` lets PyFlumeNG use Flume's current `SpanType` display metadata;
 omit it to avoid that extra request and use the built-in portal labels/readable
 fallback instead.
-
-### Legacy helpers and auth-aware hosts
-
-The original helper classes now select their API host from the auth object just
-like `FlumeClient`. `PortalAuth` sends legacy device, data-query, notification,
-leak, usage-alert, rule, and pagination requests to
-`https://api.flumewater.com`; `PersonalAuth` keeps using
-`https://api.flumetech.com`. This makes the legacy helpers match the documented
-promise that either auth mode can be used for ordinary reads.
 
 ### Budget progress
 
@@ -170,8 +162,8 @@ types: `DAILY`, `WEEKLY`, and `MONTHLY`.
 The high-level settings helpers intentionally keep the audited routes while
 removing raw-payload work for common operations. Examples include
 `list_emergency_contacts()` plus emergency-contact create/update/delete,
-`share_location()`/`unshare_location()`, `relabel_span()`, typed
-`get_location_profiles()`, and `check_meter_accuracy()`. Emergency contacts are
+`share_location()`/`unshare_location()`, `update_span()`, typed
+`get_location_profiles()`, and `list_meter_accuracy()`. Emergency contacts are
 modeled as subscriptions and use the portal's email `alert_info` structure.
 
 Audited portal-only mutation helpers enforce `portal_writes` even when using
@@ -223,7 +215,7 @@ rules = client.list_usage_alert_rules(device_id)  # list[UsageAlertRule]
 accuracy = client.list_meter_accuracy(device_id)  # list[AccuracyResult]
 ```
 
-On a live supported meter, `get_meter_accuracy()` returned a one-item list
+On a live supported meter, `list_meter_accuracy()` returned a one-item list
 whose object contained exactly `type`, `title`, and `description`. The model
 also has optional comparison fields because related accuracy flows may return
 them, but callers should not assume those fields are present on the GET.

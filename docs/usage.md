@@ -1,17 +1,32 @@
 # Usage alerts and rules
 
-Both authentication modes can read alerts and usage rules. Portal authentication is required for rule mutations:
+Both authentication modes can read usage alerts and rules. The example uses `PortalAuth` because creating, modifying, and deleting rules requires the portal token:
 
 ```python
 from pyflumeng import FlumeClient, PortalAuth
 
 client = FlumeClient(PortalAuth("email", "password"))
+device_id = "device_id"
+
 alerts = client.list_usage_alerts()
-rules = client.list_usage_alert_rules("device_id")
-client.set_usage_alert_rule_active("device_id", "rule_id", False)
+for rule in client.list_usage_alert_rules(device_id):
+    print(rule.id, rule.name, rule.active)
 ```
 
-Known portal-only writes raise `FlumeCapabilityError` when attempted with `PersonalAuth`.
+## Writing rules
+
+Create a custom rule with validated arguments rather than hand-building its JSON payload:
+
+```python
+client.create_usage_alert_rule_configured(
+    device_id,
+    name="Continuous flow",
+    flow_rate=2.0,
+    duration=30,
+)
+```
+
+To disable an existing rule, call `client.set_usage_alert_rule_active(device_id, "rule_id", False)`. Known portal-only writes raise `FlumeCapabilityError` when attempted with `PersonalAuth`.
 
 ## Schedules and related portal operations
 
@@ -24,17 +39,14 @@ schedule association returned on a rule is a compact object with
 full `DoNotAlertSchedule` resource returned by the do-not-alert schedule
 endpoint.
 
-Do-not-alert schedules have complete unprefixed CRUD helpers:
+List schedules and inspect their settings with the same client:
 
 ```python
-schedules = client.list_do_not_alert_schedules(device_id)
-schedule = client.get_do_not_alert_schedule(device_id, schedule_id)
-created = client.create_do_not_alert_schedule(device_id, payload)
-updated = client.update_do_not_alert_schedule(device_id, schedule_id, payload)
-deleted = client.delete_do_not_alert_schedule(device_id, schedule_id)
+for schedule in client.list_do_not_alert_schedules(device_id):
+    print(schedule.id, schedule.name)
 ```
 
-Known portal-only writes enforce `portal_writes` before sending requests.
+Use `create_do_not_alert_schedule()`, `update_do_not_alert_schedule()`, and `delete_do_not_alert_schedule()` to manage them. These writes also require `PortalAuth`.
 
 ## Structured alert history
 

@@ -47,9 +47,11 @@ through the device query endpoint with `operation="AVG"` and
 `units="GALLONS"`. PyFlumeNG exposes the same behavior:
 
 ```python
-detail = client.get_notification_usage_detail(notification)
-if detail is not None:
-    print(detail.average_gpm, detail.duration_minutes)
+notification = client.get_notification("notification_id")
+if notification is not None:
+    detail = client.get_notification_usage_detail(notification)
+    if detail is not None:
+        print(detail.average_gpm, detail.duration_minutes)
 ```
 
 `build_notification_usage_query()` exposes the exact query payload without

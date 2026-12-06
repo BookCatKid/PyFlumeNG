@@ -1,57 +1,72 @@
 # PyFlumeNG
 
-Synchronous typed Python client for Flume's documented Personal API and customer-portal API. Requires Python 3.11+.
+Typed, synchronous Python client for Flume water monitors, supporting both the documented Personal API and the customer portal. Requires Python 3.11+.
 
 ```bash
 pip install PyFlumeNG
 ```
 
-## Authentication
+## Getting started
 
-Use `PersonalAuth` with credentials generated in Flume's API Access settings:
+Use `PersonalAuth` with credentials from Flume's API Access settings:
 
 ```python
 from pyflumeng import FlumeClient, PersonalAuth
 
-auth = PersonalAuth("email", "password", "client_id", "client_secret")
-client = FlumeClient(auth)
-devices = client.list_devices()
+client = FlumeClient(
+    PersonalAuth("email", "password", "client_id", "client_secret")
+)
+
+for device in client.list_devices():
+    print(device.id, device.name)
 ```
 
-For customer-portal capabilities (including rules, budgets, schedules, and subscriptions), use `PortalAuth`:
+For customer-portal features such as Do Not Alert schedules, use `PortalAuth` instead:
 
 ```python
 from pyflumeng import FlumeClient, PortalAuth
 
 client = FlumeClient(PortalAuth("email", "password"))
-rules = client.list_usage_alert_rules("device_id")
+schedules = client.list_do_not_alert_schedules("sensor_device_id")
+for schedule in schedules:
+    print(schedule.name)
 ```
 
-Both auth modes work with normal user-scoped reads. Authentication happens during construction; do not call `retrieve_token()` again afterward. Both auth constructors accept `flume_token` to restore a token pair and `on_token_change` for persistent storage. See [Authentication](docs/auth.md).
+Both authentication modes support ordinary device, notification, leak, and usage reads. Authentication and token refresh are handled automatically. See the [authentication guide](docs/auth.md) for token persistence and portal-only operations.
 
-## Client API
+## Common operations
 
-`FlumeClient` has one method per operation, irrespective of auth mode. `list_*` methods return lists; individual `get_*` methods return a model or `None`. `list_leaks()` returns every active leak. Models implement `MutableMapping`, expose typed attributes for known fields, preserve unknown API fields, and serialize to JSON-compatible values through `to_dict()`.
+With an authenticated `client` and a sensor ID from `list_devices()`, you can read notifications, active leaks, and historical usage:
 
 ```python
-client.list_devices()
-client.list_notifications()
-client.list_leaks("device_id")
-client.get_current_flow("device_id")
+for notification in client.list_notifications():
+    print(notification.id)
+
+sensor_id = "sensor_device_id"
+for leak in client.list_leaks(sensor_id):
+    print(leak.id, leak.active)
+
+history = client.get_usage_history(
+    sensor_id,
+    "2026-12-01 00:00:00",
+    "2026-12-02 00:00:00",
+    "HR",
+)
+for sample in history:
+    print(sample.datetime, sample.value)
 ```
 
-`query()` automatically batches more than ten device queries. `request()` returns an unparsed API envelope, `response()` returns a typed envelope, and `raw_response()` returns the underlying Requests response. `client.rate_limit` tracks server-provided quota headers.
+`FlumeClient` provides typed models, automatic pagination, and batched device queries. Use `query()` for custom request payloads; use `get_usage_history()` for typed usage samples.
 
-See the [Client guide](docs/client.md), [Notifications](docs/notifications.md), [Usage alerts](docs/usage.md), and [API reference](docs/api-reference.md).
+## Documentation
 
-## Water usage
+- [Authentication and token persistence](docs/auth.md)
+- [Devices and current flow](docs/devices.md)
+- [Usage queries](docs/data.md)
+- [Leak alerts](docs/leak.md)
+- [Notifications](docs/notifications.md)
+- [Usage alerts and rules](docs/usage.md)
+- [Client API and portal features](docs/client.md)
+- [API reference](docs/api-reference.md)
 
-Use `get_usage_history()` for typed usage samples, or `query()` to submit multiple Flume queries in one request. Queries are batched automatically when needed. See the [Client guide](docs/client.md).
-
-## Errors and compatibility
-
-Catch `FlumeError` for library errors; `FlumeAuthError` for invalid credentials, `FlumeHTTPError` for failed API requests, `FlumeRateLimitError` for HTTP 429, and `FlumeResponseError` for malformed responses. These exceptions are available at the package root.
-
-The public Python API is versioned by PyFlumeNG. Flume's servers and undocumented Portal endpoints may change independently; see the [changelog](CHANGELOG.md).
-
-The [examples](examples/README.md) include explicit Portal rule management. Run `tox` to execute tests, formatting, type checking, and documentation validation.
+The [examples](examples/README.md) include a command-line tool for managing portal usage-alert rules. Flume's undocumented portal endpoints may change independently of this library. Run `tox` to execute the tests and validation checks.
