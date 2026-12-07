@@ -259,7 +259,9 @@ Budget recurrence types exposed by the customer portal.
 
 ## Resource models
 
-All resource models inherit `FlumeModel`. Known fields are typed below. Unknown fields are retained as mapping keys and included by `to_dict()`; they are also accessible as attributes unless their names conflict with model methods.
+All resource models inherit `FlumeModel`. API fields are preserved as mapping keys (`model['field']`) and by `to_dict()`. Attribute access (`model.field`) also works unless the name conflicts with a model method or property. For example, `budget.target` is a computed property, while `budget['target']` accesses the original API field, if present.
+
+Assigning a writable property as an attribute invokes its setter (for example, `rule.duration_hour_min = {'hour': 2, 'min': 5}` updates `rule.duration`). Mapping assignment to a colliding key only changes the stored API field.
 
 ### `FlumeResponse`
 
