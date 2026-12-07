@@ -23,6 +23,17 @@ for sample in samples:
 
 Use the ID of a water sensor shown by `client.list_devices()`. Dates use the device's local time, formatted as `YYYY-MM-DD HH:MM:SS`. Buckets include `MIN`, `HR`, `DAY`, `MON`, and `YR`. You can also set `group_multiplier`, `operation` (such as `SUM` or `AVG`), `sort_direction`, and appliance `types`.
 
+## Common usage totals
+
+Use `get_usage_summary()` for the seven common gallon totals from PyFlume's `FlumeData`, without manually calculating time windows. With the same `client` and sensor ID:
+
+```python
+summary = client.get_usage_summary(sensor_id, device_tz="America/Los_Angeles")
+print(summary.today, summary.week_to_date, summary.last_30_days)
+```
+
+`scan_interval=timedelta(minutes=5)` is the default lookback for `current_interval`, which is a volume in gallons, not a flow rate. Pass a different `timedelta` to change that window. The other six totals use their respective device-local time windows. Results are a typed `UsageSummary`, with `None` for any window without exactly one summary sample. Each call fetches fresh data in one query.
+
 ## Custom queries
 
 `query()` accepts Flume's device-query payload directly and returns typed `QueryResult` models. Query results retain all samples. When more than ten queries are supplied, the client batches them automatically. With the same `client` from above:

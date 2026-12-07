@@ -943,7 +943,7 @@ def test_get_notification_filters_collection_because_item_get_is_not_supported(
         PORTAL_API_URL + "/users/12345/notifications",
         json={
             "success": True,
-            "data": [{"id": "first"}, {"id": "wanted"}],
+            "data": [{"id": "first", "read": False}, {"id": "wanted", "read": True}],
             "pagination": None,
         },
     )
@@ -957,6 +957,7 @@ def test_get_notification_filters_collection_because_item_get_is_not_supported(
     assert notification.id == "wanted"
     assert requests_mock.call_count == 1
     assert requests_mock.last_request.path == "/users/12345/notifications"
+    assert "read" not in parse_qs(urlsplit(requests_mock.last_request.url).query)
 
 
 def test_portal_services_match_frontend_user_scoped_routes(requests_mock):

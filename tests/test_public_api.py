@@ -1,6 +1,9 @@
 """Public API contracts shared by Personal and Portal authentication."""
 
+import json
 from collections.abc import MutableMapping
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -13,6 +16,7 @@ from pyflumeng import (
     NotificationUsageDetail,
     PersonalAuth,
     PortalAuth,
+    UsageSummary,
 )
 from pyflumeng.constants import (
     API_BASE_URL,
@@ -154,17 +158,112 @@ def test_devices_include_user_and_location_unless_disabled(requests_mock):
 def test_legacy_notification_and_usage_filters_remain_available(
     requests_mock, method, resource
 ):
-    """List methods retain the read and sorting filters of the older helpers."""
+    """List methods retain PyFlume's defaults and support explicit filters."""
     url = API_BASE_URL + "/users/user_id/" + resource
     requests_mock.get(url, json={"data": [{"id": 7}]})
     auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+    list_records = getattr(FlumeClient(auth), method)
 
-    records = getattr(FlumeClient(auth), method)(read=False, sort_direction="ASC")
-
-    assert [record.id for record in records] == [7]
+    assert [record.id for record in list_records()] == [7]
     params = parse_qs(urlsplit(requests_mock.last_request.url).query)
     assert params["read"] == ["false"]
     assert params["sort_direction"] == ["ASC"]
+
+    assert [record.id for record in list_records(read=True, sort_direction="DESC")] == [
+        7
+    ]
+    params = parse_qs(urlsplit(requests_mock.last_request.url).query)
+    assert params["read"] == ["true"]
+    assert params["sort_direction"] == ["DESC"]
+
+
+@pytest.mark.parametrize("portal", [False, True])
+def test_usage_summary_uses_pyflume_windows_in_one_query(
+    requests_mock, monkeypatch, portal
+):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 6, 23, 37, 42, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("pyflumeng.client.datetime", FixedDatetime)
+    url = (
+        PORTAL_API_URL if portal else API_BASE_URL
+    ) + "/users/user_id/devices/device/query"
+
+    recorded = json.loads((Path(__file__).parent / "fixtures/query.json").read_text())
+    requests_mock.post(url, json=recorded)
+    auth = (
+        PortalAuth("u", "p", flume_token=CONST_FLUME_TOKEN)
+        if portal
+        else PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
+    )
+    client = FlumeClient(auth)
+    result = client.get_usage_summary(
+        "device", "America/Los_Angeles", scan_interval=timedelta(minutes=15)
+    )
+
+    expected = {
+        "current_interval": ("MIN", "2026-12-06 15:22:00"),
+        "today": ("DAY", "2026-12-06 00:00:00"),
+        "week_to_date": ("DAY", "2026-11-30 00:00:00"),
+        "month_to_date": ("MON", "2026-12-01 00:00:00"),
+        "last_60_min": ("MIN", "2026-12-06 14:37:00"),
+        "last_24_hrs": ("HR", "2026-12-05 15:37:00"),
+        "last_30_days": ("DAY", "2026-11-06 15:37:00"),
+    }
+    queries = requests_mock.last_request.json()["queries"]
+    assert requests_mock.call_count == 1
+    assert len(queries) == len(expected)
+    assert {
+        q["request_id"]: (q["bucket"], q["since_datetime"]) for q in queries
+    } == expected
+    assert all(
+        q["until_datetime"] == "2026-12-06 15:37:00" and q["units"] == "GALLONS"
+        for q in queries
+    )
+    assert all(q.get("operation") == "SUM" for q in queries if q["bucket"] != "MON")
+    assert "operation" not in queries[3]
+    assert isinstance(result, UsageSummary)
+    assert result.to_dict() == {
+        name: samples[0]["value"] for name, samples in recorded["data"][0].items()
+    }
+    assert result.today == 56.6763912
+    assert result.week_to_date == 1406.07065872
+
+
+def test_usage_summary_handles_empty_and_multiple_samples(requests_mock, monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 1, 1, 0, 2, 34, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("pyflumeng.client.datetime", FixedDatetime)
+    requests_mock.post(
+        API_BASE_URL + "/users/user_id/devices/device/query",
+        json={
+            "data": [
+                {
+                    "current_interval": [{"value": 0.0}],
+                    "today": [],
+                    "last_30_days": [{"value": 1.0}, {"value": 2.0}],
+                }
+            ]
+        },
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    result = client.get_usage_summary("device", "UTC")
+
+    assert result.current_interval == 0.0
+    assert result.today is None
+    assert result.week_to_date is None
+    assert result.last_30_days is None
+    assert len(result.to_dict()) == 7
+    queries = requests_mock.last_request.json()["queries"]
+    assert queries[0]["since_datetime"] == "2026-12-31 23:57:00"
+    assert queries[1]["since_datetime"] == "2027-01-01 00:00:00"
+    assert queries[2]["since_datetime"] == "2026-12-28 00:00:00"
+    assert queries[3]["since_datetime"] == "2027-01-01 00:00:00"
 
 
 def test_all_active_leaks_are_returned(requests_mock):

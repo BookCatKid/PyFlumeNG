@@ -1,6 +1,7 @@
 """Complete resource client for documented and portal-discovered Flume routes."""
 
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 from typing import (
     Any,
     Dict,
@@ -19,6 +20,7 @@ from typing import (
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from requests import Response, Session
+from zoneinfo import ZoneInfo
 
 from .auth import PersonalAuth, PortalAuth
 from .constants import API_BASE_URL, PORTAL_API_URL
@@ -57,6 +59,7 @@ from .models import (
     UsageBreakdown,
     UsageBreakdownCategory,
     UsageSample,
+    UsageSummary,
     User,
 )
 from .semantics import (
@@ -497,6 +500,49 @@ class FlumeClient:
             reverse=sort_direction.upper() == "DESC",
         )
 
+    def get_usage_summary(
+        self,
+        device_id: ResourceId,
+        device_tz: str,
+        *,
+        scan_interval: timedelta = timedelta(minutes=5),
+    ) -> UsageSummary:
+        """Read seven water-usage totals in gallons using one device query."""
+        now = datetime.now(ZoneInfo(device_tz))
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        windows = (
+            ("current_interval", "MIN", now - scan_interval, "SUM"),
+            ("today", "DAY", today, "SUM"),
+            ("week_to_date", "DAY", today - timedelta(days=today.weekday()), "SUM"),
+            ("month_to_date", "MON", today.replace(day=1), None),
+            ("last_60_min", "MIN", now - timedelta(minutes=60), "SUM"),
+            ("last_24_hrs", "HR", now - timedelta(hours=24), "SUM"),
+            ("last_30_days", "DAY", now - timedelta(days=30), "SUM"),
+        )
+        queries: List[JSONValue] = []
+        until = now.replace(second=0, microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
+        for name, bucket, since, operation in windows:
+            query: JSONDict = {
+                "request_id": name,
+                "bucket": bucket,
+                "since_datetime": since.replace(second=0, microsecond=0).strftime(
+                    "%Y-%m-%d %H:%M:%S"
+                ),
+                "until_datetime": until,
+                "units": "GALLONS",
+            }
+            if operation is not None:
+                query["operation"] = operation
+            queries.append(query)
+
+        results = self.query(device_id, {"queries": queries})
+        response = results[0] if results else QueryResult()
+        values: JSONDict = {}
+        for name, _, _, _ in windows:
+            samples = response.get(name, [])
+            values[name] = samples[0].get("value") if len(samples) == 1 else None
+        return UsageSummary(values)
+
     def get_current_flow(self, device_id: ResourceId) -> Optional[CurrentFlow]:
         return self.data_one(
             "GET",
@@ -536,6 +582,8 @@ class FlumeClient:
 
     # Notifications, alerts, and rules.
     def list_notifications(self, **params: JSONValue) -> List[Notification]:
+        params.setdefault("read", False)
+        params.setdefault("sort_direction", "ASC")
         return self.list_all(self._user_path("/notifications"), params, Notification)
 
     def get_notification(self, notification_id: ResourceId) -> Optional[Notification]:
@@ -550,7 +598,9 @@ class FlumeClient:
         return next(
             (
                 notification
-                for notification in self.list_notifications()
+                for notification in self.list_all(
+                    self._user_path("/notifications"), None, Notification
+                )
                 if notification.id is not None and str(notification.id) == normalized_id
             ),
             None,
@@ -651,6 +701,8 @@ class FlumeClient:
         )
 
     def list_usage_alerts(self, **params: JSONValue) -> List[UsageAlert]:
+        params.setdefault("read", False)
+        params.setdefault("sort_direction", "ASC")
         return self.list_all(self._user_path("/usage-alerts"), params, UsageAlert)
 
     def list_event_rules(

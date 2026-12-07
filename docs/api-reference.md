@@ -65,6 +65,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Execute queries in batches supported by the Flume API.
 - `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: str, bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
   Query bucketed water usage and optional appliance breakdowns.
+- `get_usage_summary(device_id: ResourceId, device_tz: str, *, scan_interval: timedelta = timedelta(minutes=5)) -> UsageSummary`
+  Read seven water-usage totals in gallons using one device query.
 - `get_current_flow(device_id: ResourceId) -> Optional[CurrentFlow]`
 - `list_locations(**params: JSONValue) -> List[Location]`
 - `get_location_profiles() -> Optional[LocationProfiles]`
@@ -507,6 +509,20 @@ Portal-style AVG re-query details for a usage-alert notification.
 Query result whose keys are the caller-supplied request IDs.
 
 Flume does not publish a stable field schema for this resource. The model intentionally remains open and preserves every key returned by the API.
+
+### `UsageSummary`
+
+Water-usage totals in gallons for seven common time windows.
+
+| Field | Type |
+| --- | --- |
+| `current_interval` | `Optional[float]` |
+| `today` | `Optional[float]` |
+| `week_to_date` | `Optional[float]` |
+| `month_to_date` | `Optional[float]` |
+| `last_60_min` | `Optional[float]` |
+| `last_24_hrs` | `Optional[float]` |
+| `last_30_days` | `Optional[float]` |
 
 ### `UsageSample`
 

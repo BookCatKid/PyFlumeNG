@@ -7,10 +7,13 @@ For users moving from PyFlume, see [Migrating from PyFlume](docs/migrating-from-
 - Use the canonical `PersonalAuth`, `PortalAuth`, and `FlumeClient` APIs. Remove redundant Portal-prefixed aliases and legacy device, leak, notification, and usage-alert helper classes.
 - Remove the redundant `FlumeData` usage snapshot; use `FlumeClient.query()` or `get_usage_history()` for water usage.
 - Make collection return types consistent (`list_leaks()` returns a list), provide proper mutable mapping models, and expose `FlumeResponseError` at package root.
+- Add typed `get_usage_summary()` for the seven common water-usage totals and preserve PyFlume's unread, ascending notification and usage-alert defaults.
 - Classify malformed OAuth responses consistently and support `on_token_change` for both authentication methods.
 - Consolidate duplicate payload-builder and resource method names, while retaining the implemented endpoint coverage.
 
 ## 1.0.0
+
+**Do not use this release.** Its public API is superseded by 1.0.1.
 
 - Refresh Personal API tokens before expiration and notify callers when a new token pair must be persisted. Concurrent requests share token refreshes.
 - Preserve request-local HTTP responses, classify authentication and rate-limit failures, and retry unauthorized requests when their bodies can be replayed safely.

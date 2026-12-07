@@ -625,6 +625,28 @@ class QueryResult(FlumeModel):
     """Query result whose keys are the caller-supplied request IDs."""
 
 
+class UsageSummary(FlumeModel):
+    """Water-usage totals in gallons for seven common time windows."""
+
+    current_interval: Optional[float]
+    today: Optional[float]
+    week_to_date: Optional[float]
+    month_to_date: Optional[float]
+    last_60_min: Optional[float]
+    last_24_hrs: Optional[float]
+    last_30_days: Optional[float]
+
+    defaults = {
+        "current_interval": None,
+        "today": None,
+        "week_to_date": None,
+        "month_to_date": None,
+        "last_60_min": None,
+        "last_24_hrs": None,
+        "last_30_days": None,
+    }
+
+
 class UsageSample(FlumeModel):
     """One bucketed device-usage sample, with optional appliance breakdown."""
 

@@ -1,6 +1,6 @@
 # Migrating from PyFlume
 
-PyFlumeNG replaces PyFlume's separate resource helpers with `FlumeClient`. Install `PyFlumeNG` and import from `pyflumeng` instead of `pyflume`.
+This guide compares upstream PyFlume 0.8.7 with PyFlumeNG. PyFlumeNG replaces the separate resource helpers with `FlumeClient`. Install `PyFlumeNG` (Python 3.11+) and import from `pyflumeng` instead of `pyflume`.
 
 ## Replacing the old helpers
 
@@ -9,9 +9,9 @@ PyFlumeNG replaces PyFlume's separate resource helpers with `FlumeClient`. Insta
 | `FlumeAuth(...)` | `PersonalAuth(...)` |
 | `FlumeDeviceList(auth).device_list` | `client.list_devices()` |
 | `FlumeLeakList(auth, device_id).leak_alert_list` | `client.list_leaks(device_id)` |
-| `FlumeNotificationList(auth).notification_list` | `client.list_notifications(read=False)` |
-| `FlumeUsageAlertList(auth).usage_alert_list` | `client.list_usage_alerts(read=False)` |
-| `FlumeData(...).values` and `.update()` | `client.get_usage_history()`, `client.get_current_flow()`, or `client.query()`; see below |
+| `FlumeNotificationList(auth).notification_list` | `client.list_notifications()` |
+| `FlumeUsageAlertList(auth).usage_alert_list` | `client.list_usage_alerts()` |
+| `FlumeData(...).values` and `.update()` | `client.get_usage_summary(device_id, device_tz=...)`; see below |
 
 For example, replace:
 
@@ -32,27 +32,33 @@ client = FlumeClient(auth)
 leaks = client.list_leaks(device_id)
 ```
 
-The old helper classes fetched their initial results during construction. The new `list_*()` methods fetch results when called, follow pagination automatically, and return typed models. Model fields are available as attributes (such as `leak.active`) or mapping keys (such as `leak["active"]`).
+The old helper classes fetched their initial results during construction. The new `list_*()` methods fetch results when called and follow pagination automatically; there are no separate `get_next_*()` calls. Results are typed models rather than plain dictionaries. Access fields as attributes (such as `leak.active`) or mapping keys (such as `leak["active"]`), and use `to_dict()` when plain JSON-serializable data is needed.
 
-PyFlume filtered notifications and usage alerts to unread records by default. Pass `read=False` to the new list methods to retain that behavior. `list_leaks()` already defaults to `read=False` and ascending order. For a single device's current leak status, use `client.get_leak(device_id)`; the API can return a status without an event ID.
+If you supplied a custom session or timeout to the old helpers, configure those on `FlumeClient` (and separately on auth for login and refresh).
+
+PyFlumeNG preserves the old default of unread records in ascending order for notifications, usage alerts, and leaks. Pass `read=True` or `sort_direction="DESC"` to change those filters. For a single device's current leak status, use `client.get_leak(device_id)`; the API can return a status without an event ID.
 
 ## Replacing FlumeData
 
-`FlumeData` held a cached dictionary of scalar readings and offered `update()` to fetch them again. PyFlumeNG does not provide an automatic polling object or a drop-in replacement for `.values`. Request the data you need directly:
+`FlumeData` cached seven scalar values and refreshed them with `update()`. `get_usage_summary()` returns the same seven totals as a typed `UsageSummary`, without maintaining a polling object:
 
 ```python
-samples = client.get_usage_history(
-    device_id,
-    "2026-12-01 00:00:00",
-    "2026-12-02 00:00:00",
-    "HR",
-)
-for sample in samples:
-    print(sample.datetime, sample.value)
+from datetime import timedelta
 
-flow = client.get_current_flow(device_id)
+summary = client.get_usage_summary(
+    device_id,
+    device_tz="America/Los_Angeles",
+    scan_interval=timedelta(minutes=5),
+)
+print(summary.current_interval, summary.today, summary.week_to_date)
 ```
 
-Use `client.query(device_id, payload)` when you need custom Flume queries or multiple results in one request. Call the relevant method again when you need fresh readings. See [Usage queries](data.md) for the query format.
+The seven fields are `current_interval`, `today`, `week_to_date`, `month_to_date`, `last_60_min`, `last_24_hrs`, and `last_30_days`. All represent gallons; a field is `None` if Flume does not return exactly one summary sample. The client constructs the device-local time windows and retrieves all seven results in one query. `scan_interval` only sets the lookback for `current_interval` and defaults to five minutes.
 
-PyFlume's `utils.py` helpers are not part of the new public API. Import error classes such as `FlumeResponseError` from `pyflumeng`; handle application-specific time formatting in your own code.
+Each call fetches fresh results. Unlike the old `FlumeData.update()`, the new method does not cache readings, poll automatically, or impose a two-calls-per-minute delay. For custom query payloads, use `client.query()`; for bucketed samples, use `client.get_usage_history()`. `get_current_flow()` reports gallons per minute, **not** the `current_interval` volume. See [Usage queries](data.md) for examples.
+
+## Other removed helpers
+
+- `format_time()` and `format_start_today/week/month()`: use Python's `datetime` and `strftime("%Y-%m-%d %H:%M:%S")` for device-local time windows (weeks begin on Monday).
+- `configure_logger()`: configure Python logging in your application.
+- `flume_response_error()`: `FlumeClient` checks responses and raises `FlumeResponseError` or its subclasses. Import these exceptions from `pyflumeng`.
