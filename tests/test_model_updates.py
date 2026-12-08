@@ -1,7 +1,9 @@
 """Nested models retain their types when assigned or updated."""
 
+import pytest
+
 from pyflumeng import Device, UsageAlertRule
-from pyflumeng.models import Location, UsageAlertSchedule, User, UserPlan
+from pyflumeng.models import Location, UsageAlertSchedule, User, UserPlan, modelize
 
 
 def test_nested_model_stays_typed_after_assignment_and_update():
@@ -83,3 +85,44 @@ def test_writable_property_names_from_api_remain_mapping_fields():
     del rule["duration_hour_min"]
     assert rule.duration_hour_min == {"hour": 0, "min": 30}
     assert "duration_hour_min" not in rule
+
+
+def test_assigning_typed_nested_models_preserves_identity_and_edits():
+    location = Location({"name": "Home"})
+    device = Device({"id": 1})
+    device.location = location
+    assert device.location is location
+    location.name = "Office"
+    assert device.to_dict()["location"]["name"] == "Office"
+
+    device["location"] = location
+    assert device.location is location
+    assert modelize(location, Location) is location
+
+    first = UsageAlertSchedule({"name": "Before"})
+    rule = UsageAlertRule({"schedules": []})
+    rule.schedules = [first, {"name": "Second"}]
+    assert rule.schedules[0] is first
+    assert isinstance(rule.schedules[1], UsageAlertSchedule)
+    first.name = "After"
+    assert rule.to_dict()["schedules"][0]["name"] == "After"
+
+
+def test_deleting_attributes_keeps_mapping_consistent():
+    device = Device({"id": 1, "location": {"name": "Home"}, "custom": 3})
+    del device.location
+    assert device.location is None
+    assert "location" not in device
+    assert len(device) == len(list(device)) == 2
+
+    del device.custom
+    assert "custom" not in device
+    assert len(device) == len(list(device)) == 1
+    device.clear()
+    assert not device
+    assert device.to_dict() == {}
+
+    device_with_collision = Device({"id": 1, "values": [1]})
+    with pytest.raises(AttributeError):
+        del device_with_collision.values
+    assert device_with_collision["values"] == [1]

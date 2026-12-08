@@ -65,9 +65,12 @@ class FlumeModel(MutableMapping[str, Any]):
         if model is not None and value is not None:
             if isinstance(value, list):
                 value = [
-                    model(item) if isinstance(item, Mapping) else item for item in value
+                    model(item)
+                    if isinstance(item, Mapping) and not isinstance(item, FlumeModel)
+                    else item
+                    for item in value
                 ]
-            elif isinstance(value, Mapping):
+            elif isinstance(value, Mapping) and not isinstance(value, FlumeModel):
                 value = model(value)
         if not key.startswith("_") and hasattr(type(self), key):
             descriptor = getattr(type(self), key)
@@ -82,6 +85,16 @@ class FlumeModel(MutableMapping[str, Any]):
         present_fields = self.__dict__.get("_present_fields")
         if present_fields is not None:
             present_fields.add(key)
+
+    def __delattr__(self, key: str) -> None:
+        if (
+            not key.startswith("_")
+            and key in self._present_fields
+            and key not in self._extra_fields
+        ):
+            del self[key]
+        else:
+            object.__delattr__(self, key)
 
     def __getitem__(self, key: str) -> Any:
         if key not in self._present_fields:
@@ -1254,5 +1267,5 @@ def modelize(value: Any, model: Optional[Type[ModelT]]) -> Any:
     if isinstance(value, list):
         return [model(item) if not isinstance(item, model) else item for item in value]
     if isinstance(value, Mapping):
-        return model(value)
+        return value if isinstance(value, model) else model(value)
     return value

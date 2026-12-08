@@ -350,6 +350,40 @@ def test_portal_invalid_refresh_claims_preserve_current_session(requests_mock):
     auth.ensure_valid()
 
 
+@pytest.mark.parametrize("expiry", [1e20, 9999999999999, float("inf")])
+def test_portal_invalid_expiration_does_not_replace_persisted_token(
+    requests_mock, expiry
+):
+    changed = []
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changed.append,
+    )
+    original = auth.token
+    original_header = auth.authorization_header
+    invalid = jwt.encode(
+        {"user_id": "user_id", "exp": expiry},
+        "test-key-long-enough-for-hmac-sha256",
+        algorithm="HS256",
+    )
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL,
+        json={"data": [{"access_token": invalid, "refresh_token": "unusable"}]},
+    )
+
+    with pytest.raises(FlumeResponseError, match="invalid JWT claims"):
+        auth.refresh_token()
+
+    assert auth.token == original
+    assert auth.authorization_header == original_header
+    assert changed == []
+    auth.ensure_valid()
+    with pytest.raises(FlumeResponseError, match="invalid JWT claims"):
+        PortalAuth("user", "password", flume_token={"access_token": invalid})
+
+
 def test_portal_logout_discards_failed_token_persistence(requests_mock):
     """Revoked refresh tokens must not be persisted by future auth calls."""
     changed = []

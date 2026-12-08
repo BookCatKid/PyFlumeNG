@@ -98,7 +98,15 @@ def _token_claims(token: FlumeToken) -> Dict[str, Any]:
             claims.get("exp"), (int, float)
         ):
             raise ValueError("Missing user ID or expiration")
-    except (jwt.exceptions.PyJWTError, ValueError, TypeError, KeyError) as exc:
+        datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
+    except (
+        jwt.exceptions.PyJWTError,
+        ValueError,
+        TypeError,
+        KeyError,
+        OverflowError,
+        OSError,
+    ) as exc:
         raise FlumeResponseError("Flume token has invalid JWT claims.") from exc
     return cast(Dict[str, Any], claims)
 

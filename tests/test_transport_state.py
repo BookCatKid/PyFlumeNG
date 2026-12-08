@@ -58,6 +58,48 @@ def test_retry_after_clears_on_subsequent_response():
     assert state.retry_after is None
 
 
+@pytest.mark.parametrize(
+    "external_url",
+    (
+        "https://external.invalid.example/records?offset=2",
+        "http://api.flumetech.com/records?offset=2",
+        "https://api.flumetech.com.external.invalid/records?offset=2",
+    ),
+)
+def test_pagination_does_not_send_bearer_tokens_to_other_origins(
+    requests_mock, external_url
+):
+    from pyflumeng.constants import API_BASE_URL
+    from pyflumeng.errors import FlumeResponseError
+
+    first_url = API_BASE_URL + "/users/user_id/devices"
+    requests_mock.get(
+        first_url,
+        json={"data": [{"id": "meter"}], "pagination": {"next": external_url}},
+    )
+    requests_mock.get(external_url, json={"data": []})
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+
+    with pytest.raises(FlumeResponseError, match="API origin"):
+        FlumeClient(auth).list_devices()
+
+    assert len(requests_mock.request_history) == 1
+    assert requests_mock.last_request.url.startswith(first_url)
+
+
+def test_same_origin_absolute_pagination_links_work(requests_mock):
+    from pyflumeng.constants import API_BASE_URL
+
+    url = API_BASE_URL + "/users/user_id/devices"
+    next_url = url + "?offset=1&limit=1"
+    requests_mock.get(url, json={"data": [{"id": 1}], "pagination": {"next": next_url}})
+    requests_mock.get(next_url, json={"data": [{"id": 2}]})
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+
+    assert [device.id for device in FlumeClient(auth).list_devices()] == [1, 2]
+    assert len(requests_mock.request_history) == 2
+
+
 def test_non_json_401_refreshes_and_retries(requests_mock):
     """An expired token response should refresh even when the body is HTML."""
     from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN

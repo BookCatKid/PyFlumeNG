@@ -184,6 +184,13 @@ class FlumeClient:
             if path.startswith("http")
             else urljoin(self.base_url + "/", path.lstrip("/"))
         )
+        target = urlsplit(url)
+        origin = urlsplit(self.base_url)
+        if (target.scheme, target.netloc.lower()) != (
+            origin.scheme,
+            origin.netloc.lower(),
+        ):
+            raise FlumeResponseError("Flume request URL is outside the API origin")
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
         custom_headers = kwargs.pop("headers", {}) or {}
