@@ -65,9 +65,12 @@ class FlumeModel(MutableMapping[str, Any]):
         if model is not None and value is not None:
             if isinstance(value, list):
                 value = [
-                    model(item)
-                    if isinstance(item, Mapping) and not isinstance(item, FlumeModel)
-                    else item
+                    (
+                        model(item)
+                        if isinstance(item, Mapping)
+                        and not isinstance(item, FlumeModel)
+                        else item
+                    )
                     for item in value
                 ]
             elif isinstance(value, Mapping) and not isinstance(value, FlumeModel):
