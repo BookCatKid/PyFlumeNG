@@ -1,55 +1,32 @@
 # Usage alerts and rules
 
-`FlumeUsageAlertList` keeps the original usage-alert helper and returns typed
-`UsageAlert` and `UsageAlertRule` models. Its first-page/next-page behavior is
-preserved for compatibility.
-
-Both auth modes can read usage alerts and usage-alert rules. This example uses
-`PortalAuth` because the following write example needs it; you do not need
-PortalAuth merely to call `get_usage_alerts()` or `get_usage_alert_rules()`.
+Both authentication modes can read usage alerts and rules. The example uses `PortalAuth` because creating, modifying, and deleting rules requires the portal token:
 
 ```python
-import pyflumeng
+from pyflumeng import FlumeClient, PortalAuth
 
-auth = pyflumeng.PortalAuth(
-    username="your_email",
-    password="your_password",
-)
-usage = pyflumeng.FlumeUsageAlertList(auth)
-alerts = usage.get_usage_alerts()
-rules = usage.get_usage_alert_rules("device-id")
-```
+client = FlumeClient(PortalAuth("email", "password"))
+device_id = "device_id"
 
-The equivalent read-only setup with `PersonalAuth` is also valid:
-
-```python
-auth = pyflumeng.PersonalAuth(
-    username="your_email",
-    password="your_password",
-    client_id="your_client_id",
-    client_secret="your_client_secret",
-)
-usage = pyflumeng.FlumeUsageAlertList(auth)
-rules = usage.get_usage_alert_rules("device-id")
+alerts = client.list_usage_alerts()
+for rule in client.list_usage_alert_rules(device_id):
+    print(rule.id, rule.name, rule.active)
 ```
 
 ## Writing rules
 
-Rule writes are where the auth distinction matters. Flume's Personal API token
-can read these resources, but it does not have the broader scope required by
-the customer-portal write route. Use `PortalAuth` when creating, patching,
-enabling/disabling, or deleting rules through that surface.
+Create a custom rule with validated arguments rather than hand-building its JSON payload:
 
 ```python
-usage.set_usage_alert_rule_active("device-id", "rule-id", False)
-usage.set_usage_alert_rule_active("device-id", "rule-id", True)
+client.create_usage_alert_rule_configured(
+    device_id,
+    name="Continuous flow",
+    flow_rate=2.0,
+    duration=30,
+)
 ```
 
-With `FlumeClient`, the portal write methods explicitly check the
-`portal_writes` capability. Passing `PersonalAuth` to methods such as
-`update_portal_usage_alert_rule()` or
-`set_portal_usage_alert_rule_active()` raises `FlumeCapabilityError` before a
-request is sent.
+To disable an existing rule, call `client.set_usage_alert_rule_active(device_id, "rule_id", False)`. Known portal-only writes raise `FlumeCapabilityError` when attempted with `PersonalAuth`.
 
 ## Schedules and related portal operations
 
@@ -62,26 +39,18 @@ schedule association returned on a rule is a compact object with
 full `DoNotAlertSchedule` resource returned by the do-not-alert schedule
 endpoint.
 
-Do-not-alert schedules have complete unprefixed CRUD helpers:
+List schedules and inspect their settings with the same client:
 
 ```python
-schedules = client.list_do_not_alert_schedules(device_id)
-schedule = client.get_do_not_alert_schedule(device_id, schedule_id)
-created = client.create_do_not_alert_schedule(device_id, payload)
-updated = client.update_do_not_alert_schedule(device_id, schedule_id, payload)
-deleted = client.delete_do_not_alert_schedule(device_id, schedule_id)
+for schedule in client.list_do_not_alert_schedules(device_id):
+    print(schedule.id, schedule.name)
 ```
 
-The `*_portal_*` names remain compatibility aliases, but new code does not need
-to choose method names based on auth type. Known portal-only writes (usage-alert
-rule mutations, do-not-alert schedule mutations, schedule associations, and
-shutoff configuration) enforce the `portal_writes` capability before sending a
-request, so an accidental `PersonalAuth` write fails locally with
-`FlumeCapabilityError`.
+Use `create_do_not_alert_schedule()`, `update_do_not_alert_schedule()`, and `delete_do_not_alert_schedule()` to manage them. These writes also require `PortalAuth`.
 
 ## Structured alert history
 
-`client.list_usage_alert_history()` is the typed form of
+`client.list_usage_alerts()` is the typed form of
 `GET /users/{user_id}/usage-alerts`. Each `UsageAlert` includes a nested
 `UsageAlertQuery` with the stored request ID, bucket, local since/until strings,
 and timezone, plus a `duration_minutes` convenience property when the timestamps

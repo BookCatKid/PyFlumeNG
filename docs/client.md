@@ -2,7 +2,7 @@
 
 `FlumeClient` is the main interface for new PyFlumeNG code. Named methods cover
 the documented Personal API and the endpoint families used by Flume's customer
-portal.
+portal. The undocumented portal endpoints may change independently of this library.
 
 It accepts either `PersonalAuth` or `PortalAuth`. The auth object does not
 select a completely different client API. Most user-scoped reads work with
@@ -19,8 +19,9 @@ auth = pyflumeng.PortalAuth(
 client = pyflumeng.FlumeClient(auth)
 
 devices = client.list_devices()
-rules = client.list_usage_alert_rules(devices[0].id)
-accuracy = client.get_meter_accuracy(devices[0].id)
+device_id = "sensor_device_id"
+rules = client.list_usage_alert_rules(device_id)
+accuracy = client.list_meter_accuracy(device_id)
 ```
 
 The example uses `PortalAuth` because it gives access to both ordinary reads
@@ -30,27 +31,9 @@ and queries.
 
 ## User-scoped reads with either token
 
-Several early portal helpers were named as if the customer portal used a
-parallel set of root read routes. Live testing shows that many portal reads use
-the same user-scoped route as the Personal API. For example:
+Use `list_devices()`, `list_notifications()`, `get_leak()`, `get_current_flow()`, and `query()` regardless of authentication mode. `get_leak(device_id)` returns the device's current leak status; use `list_leaks()` to retrieve the status records as a list.
 
-```python
-client.list_devices()  # /users/{user_id}/devices
-client.list_portal_devices()  # delegates to list_devices()
-
-client.list_notifications()  # /users/{user_id}/notifications
-client.list_portal_notifications()  # delegates to list_notifications()
-```
-
-The unprefixed read methods are not “PersonalAuth-only.” `PortalAuth` can be
-used with them as well. Portal-only functionality is determined by what the
-token and endpoint accept, not by whether the URL starts at a root resource.
-
-Some additional reads are portal-only while still living below
-`/users/{user_id}/...`, including endpoints such as do-not-alert schedules,
-integrations, meter accuracy, purchase options, and location span types. The
-library keeps these as named typed methods and lets Flume report when a device
-does not support one of them.
+Some additional reads (spans, integration resources, and meter accuracy) are portal-only. Known portal-only writes check capabilities locally before sending requests.
 
 ### Usage history and appliance samples
 
@@ -79,7 +62,7 @@ device's local time, without a UTC offset.
 
 Appliance classification requires an installation supported by Flume and
 typically becomes available only for completed days. When you omit `ALL` from
-the appliance types, a sample may have no overall `value`. See
+the appliance types, a sample may have no overall `value`. For custom device-query payloads, see [Usage queries](data.md). See also
 [Flume's query guide](https://flumetech.readme.io/docs/querying-samples) and
 [appliance filters](https://flumetech.readme.io/docs/querying-by-appliance).
 
@@ -96,9 +79,10 @@ spans = client.list_spans(
     until_datetime="2026-09-02 00:00:00",
 )
 
-print(spans[0].type)
-print(spans[0].total)
-print(spans[0].data[0].datetime, spans[0].data[0].value)
+for span in spans:
+    print(span.type, span.total)
+    for sample in span.data:
+        print(sample.datetime, sample.value)
 ```
 
 The date strings use the exact `YYYY-MM-DD HH:MM:SS` format used by Flume's
@@ -123,7 +107,6 @@ breakdown = client.get_usage_breakdown(
     device_id,
     since_datetime="2026-09-01 00:00:00",
     until_datetime="2026-09-07 00:00:00",
-    location_id=location_id,
 )
 
 print(breakdown.total_usage)
@@ -138,7 +121,9 @@ API (`bucket="MON"`, `operation="SUM"`) and uses that result as
 single displayed `Outdoor` category. `Indoor` is derived as the residual
 whole-house total after subtracting every other displayed classified category;
 the live account returned no raw `INDOOR` spans even while the portal displayed
-Indoor usage. Explicit categories such as Shower, Toilet, Clothes Washer, and
+Indoor usage. The residual is labeled Indoor only when classified spans exist.
+Without spans, the category list is empty rather than treating all usage as
+Indoor. Explicit categories such as Shower, Toilet, Clothes Washer, and
 Dishwasher remain direct sums of their raw classified spans.
 
 Categories are sorted by usage descending and expose the displayed
@@ -148,15 +133,6 @@ span count. A derived Indoor category has `span_count == 0`. Passing
 `location_id` lets PyFlumeNG use Flume's current `SpanType` display metadata;
 omit it to avoid that extra request and use the built-in portal labels/readable
 fallback instead.
-
-### Legacy helpers and auth-aware hosts
-
-The original helper classes now select their API host from the auth object just
-like `FlumeClient`. `PortalAuth` sends legacy device, data-query, notification,
-leak, usage-alert, rule, and pagination requests to
-`https://api.flumewater.com`; `PersonalAuth` keeps using
-`https://api.flumetech.com`. This makes the legacy helpers match the documented
-promise that either auth mode can be used for ordinary reads.
 
 ### Budget progress
 
@@ -188,8 +164,8 @@ types: `DAILY`, `WEEKLY`, and `MONTHLY`.
 The high-level settings helpers intentionally keep the audited routes while
 removing raw-payload work for common operations. Examples include
 `list_emergency_contacts()` plus emergency-contact create/update/delete,
-`share_location()`/`unshare_location()`, `relabel_span()`, typed
-`get_location_profiles()`, and `check_meter_accuracy()`. Emergency contacts are
+`share_location()`/`unshare_location()`, `update_span()`, typed
+`get_location_profiles()`, and `list_meter_accuracy()`. Emergency contacts are
 modeled as subscriptions and use the portal's email `alert_info` structure.
 
 Audited portal-only mutation helpers enforce `portal_writes` even when using
@@ -219,7 +195,7 @@ operations.
 
 List methods use `list_all()` and follow pagination until all records are
 returned. Use `iter_pages()` when page boundaries or response metadata matter.
-Use `response()` for a typed Flume envelope, `raw()` for an unwrapped future
+Use `response()` for a typed Flume envelope, `request()` for an unwrapped future
 route that does not yet have a named helper, and `raw_response()` when the
 underlying `requests.Response` is required.
 
@@ -238,10 +214,10 @@ for every resource. For example:
 devices = client.list_devices()  # list[Device]
 alerts = client.list_usage_alerts()  # list[UsageAlert]
 rules = client.list_usage_alert_rules(device_id)  # list[UsageAlertRule]
-accuracy = client.get_meter_accuracy(device_id)  # list[AccuracyResult]
+accuracy = client.list_meter_accuracy(device_id)  # list[AccuracyResult]
 ```
 
-On a live supported meter, `get_meter_accuracy()` returned a one-item list
+On a live supported meter, `list_meter_accuracy()` returned a one-item list
 whose object contained exactly `type`, `title`, and `description`. The model
 also has optional comparison fields because related accuracy flows may return
 them, but callers should not assume those fields are present on the GET.

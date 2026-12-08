@@ -13,13 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "api-reference.md"
 
 PUBLIC_CLASSES = (
-    ("pyflumeng/auth.py", ("FlumeAuth", "FlumePortalAuth")),
+    ("pyflumeng/auth.py", ("PersonalAuth", "PortalAuth")),
     ("pyflumeng/client.py", ("FlumeClient",)),
-    ("pyflumeng/data.py", ("FlumeData",)),
-    ("pyflumeng/devices.py", ("FlumeDeviceList",)),
-    ("pyflumeng/leak.py", ("FlumeLeakList",)),
-    ("pyflumeng/notifications.py", ("FlumeNotificationList",)),
-    ("pyflumeng/usage.py", ("FlumeUsageAlertList",)),
     ("pyflumeng/rate_limit.py", ("RateLimitState",)),
 )
 
@@ -220,7 +215,9 @@ def generate() -> str:
         [
             "## Resource models",
             "",
-            "All resource models inherit `FlumeModel`. Known fields are typed below. Unknown fields returned by Flume are also retained, available through attribute or mapping access, and included by `to_dict()`.",
+            "All resource models inherit `FlumeModel`. API fields are preserved as mapping keys (`model['field']`) and by `to_dict()`. Attribute access (`model.field`) also works unless the name conflicts with a model method or property. For example, `budget.target` is a computed property, while `budget['target']` accesses the original API field, if present.",
+            "",
+            "Assigning a writable property as an attribute invokes its setter (for example, `rule.duration_hour_min = {'hour': 2, 'min': 5}` updates `rule.duration`). Mapping assignment to a colliding key only changes the stored API field.",
             "",
         ]
     )

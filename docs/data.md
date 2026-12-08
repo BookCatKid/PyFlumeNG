@@ -1,99 +1,62 @@
-# Data retrieval
+# Usage queries
 
-`FlumeData` is the original polling/query helper. It accepts either auth mode
-and maintains typed `values` for its standard query windows.
-
-The `PersonalAuth` object in the first example is only one valid choice. If the
-rest of your application uses `PortalAuth`, pass that same object to
-`FlumeData`; you do not need separate Personal API credentials just for data
-queries.
+Use `FlumeClient.get_usage_history()` to retrieve bucketed water-usage samples without constructing a query payload:
 
 ```python
-from datetime import timedelta
-import pyflumeng
+from pyflumeng import FlumeClient, PersonalAuth
 
-auth = pyflumeng.PersonalAuth(
-    username="your_email",
-    password="your_password",
-    client_id="your_client_id",
-    client_secret="your_client_secret",
+client = FlumeClient(
+    PersonalAuth("email", "password", "client_id", "client_secret")
 )
 
-data = pyflumeng.FlumeData(
-    flume_auth=auth,
-    device_id="your_device_id",
-    device_tz="America/Los_Angeles",
-    scan_interval=timedelta(minutes=60),
+sensor_id = "sensor_device_id"
+samples = client.get_usage_history(
+    sensor_id,
+    "2026-12-01 00:00:00",
+    "2026-12-02 00:00:00",
+    "HR",
+    units="GALLONS",
 )
-print(data.values)
+for sample in samples:
+    print(sample.datetime, sample.value)
 ```
 
-Equivalent setup with portal auth:
+Use the ID of a water sensor shown by `client.list_devices()`. Dates use the device's local time, formatted as `YYYY-MM-DD HH:MM:SS`. Buckets include `MIN`, `HR`, `DAY`, `MON`, and `YR`. You can also set `group_multiplier`, `operation` (such as `SUM` or `AVG`), `sort_direction`, and appliance `types`.
+
+## Common usage totals
+
+Use `get_usage_summary()` for the seven common gallon totals from PyFlume's `FlumeData`, without manually calculating time windows. With the same `client` and sensor ID:
 
 ```python
-auth = pyflumeng.PortalAuth(
-    username="your_email",
-    password="your_password",
-)
-
-data = pyflumeng.FlumeData(
-    flume_auth=auth,
-    device_id="your_device_id",
-    device_tz="America/Los_Angeles",
-    scan_interval=timedelta(minutes=60),
-)
+summary = client.get_usage_summary(sensor_id)
+print(summary.today, summary.week_to_date, summary.last_30_days)
 ```
 
-`FlumeData` selects the API host from the auth object. With `PortalAuth`, the
-same user-scoped query route is sent to `https://api.flumewater.com`; with
-`PersonalAuth`, it remains on `https://api.flumetech.com`.
+`scan_interval=timedelta(minutes=5)` is the default lookback for `current_interval`, which is a volume in gallons, not a flow rate. Pass a different `timedelta` to change that window. The other six totals use their respective device-local time windows. Results are a typed `UsageSummary`, with `None` for any window without exactly one summary sample. When `device_tz` is omitted, the client finds the timezone from the sensor's
+location in an additional device-list request. Pass `device_tz` to make each
+fresh summary a single API query.
 
-`update()` and `update_force()` both fetch immediately. There is no
-library-level polling delay; callers remain responsible for Flume's API quotas.
-The default `scan_interval` is 60 minutes.
+## Custom queries
 
-Default queries use `units="GALLONS"` and also accept `LITERS`, `CUBIC_FEET`,
-or `CUBIC_METERS` (case-insensitive). Set `units` on `FlumeData`, or pass it to
-`generate_api_query_payload()`. When you pass a custom `query_payload`,
-PyFlumeNG sends it unchanged on every update; neither `units` nor
-`scan_interval` overrides a custom payload. `query_payload` is a typed
-`QueryPayload`, and `values` is a `QueryValues` mapping from request IDs to
-numeric values or `None`. All response samples are available in `samples`
-by request ID, including timestamps in multi-point custom queries. Payloads
-with more than ten queries are automatically batched for the Flume API.
-
-To start from PyFlumeNG's standard query set and customize it, generate the
-payload without constructing a `FlumeData` instance:
+`query()` accepts Flume's device-query payload directly and returns typed `QueryResult` models. Query results retain all samples. When more than ten queries are supplied, the client batches them automatically. With the same `client` from above:
 
 ```python
-payload = pyflumeng.FlumeData.generate_api_query_payload(
-    timedelta(minutes=60),
-    "America/Los_Angeles",
-)
-payload["queries"].append(
+result = client.query(
+    sensor_id,
     {
-        "request_id": "custom_window",
-        "bucket": "HR",
-        "since_datetime": "2026-09-01 00:00:00",
-        "until_datetime": "2026-09-02 00:00:00",
-        "operation": "SUM",
-        "units": "GALLONS",
-    }
+        "queries": [
+            {
+                "request_id": "daily_total",
+                "bucket": "DAY",
+                "since_datetime": "2026-12-01 00:00:00",
+                "until_datetime": "2026-12-02 00:00:00",
+                "operation": "SUM",
+                "units": "GALLONS",
+            }
+        ]
+    },
 )
-
-data = pyflumeng.FlumeData(
-    flume_auth=auth,
-    device_id="your_device_id",
-    device_tz="America/Los_Angeles",
-    query_payload=payload,
-)
+print(result[0].to_dict())
 ```
 
-For arbitrary queries and current flow, use the typed `FlumeClient.query()` and
-`get_current_flow()` methods documented in the [API reference](api-reference.md).
-The `portal_query()` and `get_portal_current_flow()` convenience methods now
-delegate to those same working user-scoped routes; live testing found that the
-guessed root-device query routes are not valid portal reads.
-`portal_query()` also divides payloads containing more than ten queries into
-the same ten-query batches used by the web application and combines their
-results.
+These examples use `PersonalAuth`, but the same reads work with `PortalAuth`. Use `client.get_current_flow(device_id)` for current flow. Portal users can also retrieve classified usage with `list_spans()` and `get_usage_breakdown()`, described in the [client guide](client.md).

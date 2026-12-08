@@ -8,15 +8,7 @@ from urllib.parse import parse_qs
 import jwt
 import pytest
 
-from pyflumeng import (
-    FlumeAuth,
-    FlumeData,
-    FlumeDeviceList,
-    FlumeLeakList,
-    FlumeNotificationList,
-    FlumePortalAuth,
-    FlumeUsageAlertList,
-)
+from pyflumeng import FlumeClient, PersonalAuth, PortalAuth
 from pyflumeng.constants import (
     API_BASE_URL,
     PORTAL_API_URL,
@@ -31,14 +23,14 @@ from .constants import CONST_FLUME_TOKEN
 
 
 def personal_auth():
-    return FlumeAuth("user", "password", "client", "secret", CONST_FLUME_TOKEN)
+    return PersonalAuth("user", "password", "client", "secret", CONST_FLUME_TOKEN)
 
 
 @pytest.mark.parametrize("portal", [False, True])
 def test_retrieve_token_serializes_authentication(requests_mock, portal):
     """A concurrent refresh uses the credentials returned by retrieval."""
     auth = (
-        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
         if portal
         else personal_auth()
     )
@@ -101,7 +93,7 @@ def test_retrieve_token_serializes_authentication(requests_mock, portal):
 
 def test_portal_logout_waits_for_refresh(requests_mock):
     """Logout revokes the newest refresh token and does not restore auth."""
-    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    auth = PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
     refreshing = Event()
     release = Event()
     logout_started = Event()
@@ -147,10 +139,10 @@ def test_portal_logout_waits_for_refresh(requests_mock):
 
 @pytest.mark.parametrize(
     "operation",
-    ("data", "devices", "leaks", "notifications", "usage", "usage_patch"),
+    ("data", "devices", "leaks", "notifications", "usage"),
 )
-def test_legacy_requests_refresh_expired_tokens(requests_mock, operation):
-    """Every legacy HTTP request sends the newly refreshed access token."""
+def test_client_requests_refresh_expired_tokens(requests_mock, operation):
+    """Every client HTTP request sends the newly refreshed access token."""
     auth = personal_auth()
     fresh_access = jwt.encode(
         {
@@ -176,41 +168,25 @@ def test_legacy_requests_refresh_expired_tokens(requests_mock, operation):
         "leaks": ("GET", f"{user_url}/devices/meter/leaks/active", {"data": []}),
         "notifications": ("GET", f"{user_url}/notifications", {"data": []}),
         "usage": ("GET", f"{user_url}/usage-alerts", {"data": []}),
-        "usage_patch": (
-            "PATCH",
-            f"{user_url}/devices/meter/rules/usage-alerts/rule",
-            {"data": []},
-        ),
     }[operation]
     requests_mock.register_uri(method, url, json=response)
-
-    if operation == "usage_patch":
-        requests_mock.get(f"{user_url}/usage-alerts", json={"data": []})
-        usage = FlumeUsageAlertList(auth)
 
     assert auth._decoded_token is not None
     auth._decoded_token["exp"] = 0
 
     if operation == "data":
-        data = FlumeData(
-            auth,
-            "meter",
-            "UTC",
-            query_payload={"queries": [{"request_id": "sample"}]},
-            update_on_init=False,
+        results = FlumeClient(auth).query(
+            "meter", {"queries": [{"request_id": "sample"}]}
         )
-        data.update_force()
-        assert data.values["sample"] == 2
+        assert results[0]["sample"][0]["value"] == 2
     elif operation == "devices":
-        FlumeDeviceList(auth)
+        FlumeClient(auth).list_devices()
     elif operation == "leaks":
-        FlumeLeakList(auth, "meter")
+        FlumeClient(auth).list_leaks("meter")
     elif operation == "notifications":
-        FlumeNotificationList(auth)
-    elif operation == "usage":
-        FlumeUsageAlertList(auth)
+        FlumeClient(auth).list_notifications()
     else:
-        usage.update_usage_alert_rule("meter", "rule", {"active": False})
+        FlumeClient(auth).list_usage_alerts()
 
     refresh_request, api_request = requests_mock.request_history[-2:]
     assert refresh_request.url == URL_OAUTH_TOKEN
@@ -228,7 +204,7 @@ def test_invalid_refresh_token_requires_reauthentication(
 ):
     """An invalid refresh grant is an auth failure, including Flume's envelope."""
     auth = (
-        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
         if portal
         else personal_auth()
     )
@@ -245,7 +221,7 @@ def test_invalid_refresh_token_requires_reauthentication(
 def test_non_authentication_token_error_remains_response_error(requests_mock, portal):
     """Unrelated bad token responses should not trigger reauthentication."""
     auth = (
-        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
         if portal
         else personal_auth()
     )
@@ -263,7 +239,7 @@ def test_portal_access_only_session_renews_from_credentials(requests_mock):
     """An expiring access-only Portal session can obtain a fresh token."""
     access_only = {k: v for k, v in CONST_FLUME_TOKEN.items() if k != "refresh_token"}
     full = dict(CONST_FLUME_TOKEN, refresh_token="recovered")
-    auth = FlumePortalAuth("user", "password", flume_token=access_only)
+    auth = PortalAuth("user", "password", flume_token=access_only)
     assert auth._decoded_token is not None
     auth._decoded_token["exp"] = 0
     requests_mock.get(PORTAL_API_URL + "/account/login", text="<form />")
@@ -291,7 +267,7 @@ def test_portal_access_only_session_renews_from_credentials(requests_mock):
 
 def test_portal_logout_renews_expired_access_before_revocation(requests_mock):
     """Revoke the currently rotated refresh token with a valid bearer."""
-    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    auth = PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
     assert auth._decoded_token is not None
     auth._decoded_token["exp"] = 0
     rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
@@ -314,7 +290,7 @@ def test_portal_logout_renews_expired_access_before_revocation(requests_mock):
 
 def test_portal_refresh_without_new_refresh_token_keeps_previous(requests_mock):
     """OAuth refresh responses may omit the unchanged refresh token."""
-    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    auth = PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
     response = {"data": [{"access_token": CONST_FLUME_TOKEN["access_token"]}]}
     requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json=response)
 
@@ -326,7 +302,7 @@ def test_portal_refresh_without_new_refresh_token_keeps_previous(requests_mock):
 
 def test_failed_logout_keeps_token_for_retry(requests_mock):
     """Failed revocation must leave credentials available to retry."""
-    auth = FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+    auth = PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
     requests_mock.post(
         PORTAL_API_URL + "/oauth/logout",
         [
@@ -341,6 +317,106 @@ def test_failed_logout_keeps_token_for_retry(requests_mock):
 
     assert auth.logout() == {"success": True}
     assert auth.token is None
+
+
+def test_portal_invalid_refresh_claims_preserve_current_session(requests_mock):
+    """A failed token refresh must not overwrite a valid authenticated session."""
+    changed = []
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changed.append,
+    )
+    old_token = auth.token.copy()
+    old_header = auth.authorization_header.copy()
+    malformed = jwt.encode(
+        {"user_id": "user_id"},
+        "test-key-for-bad-token-validation-123",
+        algorithm="HS256",
+    )
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL,
+        json={"data": [{"access_token": malformed, "refresh_token": "new"}]},
+    )
+
+    with pytest.raises(FlumeResponseError, match="invalid JWT claims"):
+        auth.refresh_token()
+
+    assert auth.token == old_token
+    assert auth.authorization_header == old_header
+    assert auth.user_id == "user_id"
+    assert changed == []
+    auth.ensure_valid()
+
+
+@pytest.mark.parametrize("expiry", [1e20, 9999999999999, float("inf")])
+def test_portal_invalid_expiration_does_not_replace_persisted_token(
+    requests_mock, expiry
+):
+    changed = []
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=changed.append,
+    )
+    original = auth.token
+    original_header = auth.authorization_header
+    invalid = jwt.encode(
+        {"user_id": "user_id", "exp": expiry},
+        "test-key-long-enough-for-hmac-sha256",
+        algorithm="HS256",
+    )
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL,
+        json={"data": [{"access_token": invalid, "refresh_token": "unusable"}]},
+    )
+
+    with pytest.raises(FlumeResponseError, match="invalid JWT claims"):
+        auth.refresh_token()
+
+    assert auth.token == original
+    assert auth.authorization_header == original_header
+    assert changed == []
+    auth.ensure_valid()
+    with pytest.raises(FlumeResponseError, match="invalid JWT claims"):
+        PortalAuth("user", "password", flume_token={"access_token": invalid})
+
+
+def test_portal_logout_discards_failed_token_persistence(requests_mock):
+    """Revoked refresh tokens must not be persisted by future auth calls."""
+    changed = []
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+
+    def persist(token):
+        changed.append(token)
+        raise OSError("storage failure")
+
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+    requests_mock.post(
+        PORTAL_API_URL + "/oauth/logout",
+        [{"status_code": 500, "json": {"success": False}}, {"json": {"success": True}}],
+    )
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN,
+        on_token_change=persist,
+    )
+    with pytest.raises(OSError, match="storage failure"):
+        auth.refresh_token()
+    assert changed == [rotated]
+
+    with pytest.raises(FlumeResponseError):
+        auth.logout()
+    assert auth._pending_token_change == rotated
+    assert auth.logout() == {"success": True}
+    assert auth.token is None
+    with pytest.raises(FlumeResponseError, match="not authenticated"):
+        auth.ensure_valid()
+    assert changed == [rotated]
+    assert auth._pending_token_change is None
 
 
 def test_invalid_grant_in_message_overrides_unrelated_error(requests_mock):
@@ -369,7 +445,7 @@ def test_personal_token_change_callback_on_login_and_refresh(requests_mock):
         return {"data": [rotated]}
 
     requests_mock.post(URL_OAUTH_TOKEN, json=reply)
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user", "password", "client", "secret", on_token_change=changes.append
     )
     assert changes == [retrieved]
@@ -383,7 +459,7 @@ def test_personal_token_change_callback_on_login_and_refresh(requests_mock):
 def test_personal_token_change_callback_ignores_restored_token(requests_mock):
     """Loading an existing token does not trigger a persistence callback."""
     changes = []
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user",
         "password",
         "client",
@@ -413,7 +489,7 @@ def test_personal_token_change_callback_on_concurrent_validation(requests_mock):
         return {"data": [token]}
 
     requests_mock.post(URL_OAUTH_TOKEN, json=reply)
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user",
         "password",
         "client",
@@ -452,7 +528,7 @@ def test_personal_token_change_callback_retries_failed_persistence(requests_mock
         if len(attempts) == 1:
             raise OSError("Cannot write token")
 
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user",
         "password",
         "client",
@@ -486,7 +562,7 @@ def test_personal_token_change_callback_fallback_notifies_once(requests_mock):
         return {"data": [recovered]}
 
     requests_mock.post(URL_OAUTH_TOKEN, json=reply)
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user",
         "password",
         "client",
@@ -513,7 +589,7 @@ def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock
         return {"data": [dict(CONST_FLUME_TOKEN)]}
 
     requests_mock.post(URL_OAUTH_TOKEN, json=reply)
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user",
         "password",
         "client",

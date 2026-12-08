@@ -1,32 +1,17 @@
 # Leak alerts
 
-`FlumeLeakList` is the legacy leak helper. `get_leaks()` returns `list[Leak]`.
-The helper accepts either `PersonalAuth` or `PortalAuth`; PersonalAuth is shown
-first only because it is the original PyFlume authentication flow.
+Use `FlumeClient.get_leak()` to read a device's current leak status:
 
 ```python
-import pyflumeng
+from pyflumeng import FlumeClient, PersonalAuth
 
-auth = pyflumeng.PersonalAuth(
-    username="your_email",
-    password="your_password",
-    client_id="your_client_id",
-    client_secret="your_client_secret",
+client = FlumeClient(
+    PersonalAuth("email", "password", "client_id", "client_secret")
 )
-leaks = pyflumeng.FlumeLeakList(auth, device_id="your_device_id").get_leaks()
+
+leak = client.get_leak("sensor_device_id")
+if leak is not None:
+    print(leak.active)
 ```
 
-With portal auth:
-
-```python
-auth = pyflumeng.PortalAuth(
-    username="your_email",
-    password="your_password",
-)
-leaks = pyflumeng.FlumeLeakList(auth, device_id="your_device_id").get_leaks()
-```
-
-The returned `Leak` models expose known fields such as `id`, `device_id`,
-`active`, and `created_datetime`, while preserving additional API fields.
-`FlumeClient` also provides typed user-scoped and portal-route leak methods;
-see the [API reference](api-reference.md).
+Use a water-sensor ID from `list_devices()`. Flume may return `active=False` rather than an empty result when no leak is detected. `list_leaks(device_id)` retrieves unread status records by default (`read=False`) and follows pagination. Pass `read=True` for read records or `sort_direction="DESC"` to reverse the order. Both authentication modes support these reads.

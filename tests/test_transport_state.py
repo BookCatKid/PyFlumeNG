@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 from requests import Response, Session
 
-from pyflumeng import FlumeAuth, FlumeClient
+from pyflumeng import FlumeClient, PersonalAuth
 from pyflumeng.rate_limit import RateLimitState
 
 from .constants import CONST_FLUME_TOKEN
@@ -34,7 +34,7 @@ def test_overlapping_raw_requests_return_their_own_responses():
             first if url.endswith("/first") else second
         )
     )
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     client = FlumeClient(auth, http_session=session)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -58,11 +58,53 @@ def test_retry_after_clears_on_subsequent_response():
     assert state.retry_after is None
 
 
+@pytest.mark.parametrize(
+    "external_url",
+    (
+        "https://external.invalid.example/records?offset=2",
+        "http://api.flumetech.com/records?offset=2",
+        "https://api.flumetech.com.external.invalid/records?offset=2",
+    ),
+)
+def test_pagination_does_not_send_bearer_tokens_to_other_origins(
+    requests_mock, external_url
+):
+    from pyflumeng.constants import API_BASE_URL
+    from pyflumeng.errors import FlumeResponseError
+
+    first_url = API_BASE_URL + "/users/user_id/devices"
+    requests_mock.get(
+        first_url,
+        json={"data": [{"id": "meter"}], "pagination": {"next": external_url}},
+    )
+    requests_mock.get(external_url, json={"data": []})
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+
+    with pytest.raises(FlumeResponseError, match="API origin"):
+        FlumeClient(auth).list_devices()
+
+    assert len(requests_mock.request_history) == 1
+    assert requests_mock.last_request.url.startswith(first_url)
+
+
+def test_same_origin_absolute_pagination_links_work(requests_mock):
+    from pyflumeng.constants import API_BASE_URL
+
+    url = API_BASE_URL + "/users/user_id/devices"
+    next_url = url + "?offset=1&limit=1"
+    requests_mock.get(url, json={"data": [{"id": 1}], "pagination": {"next": next_url}})
+    requests_mock.get(next_url, json={"data": [{"id": 2}]})
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+
+    assert [device.id for device in FlumeClient(auth).list_devices()] == [1, 2]
+    assert len(requests_mock.request_history) == 2
+
+
 def test_non_json_401_refreshes_and_retries(requests_mock):
     """An expired token response should refresh even when the body is HTML."""
     from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}"
     requests_mock.get(
         url,
@@ -89,7 +131,7 @@ def test_non_json_429_preserves_rate_limit_error(requests_mock):
     from pyflumeng.constants import API_BASE_URL
     from pyflumeng.errors import FlumeRateLimitError
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     requests_mock.get(
         f"{API_BASE_URL}/users/{auth.user_id}",
         status_code=429,
@@ -112,7 +154,7 @@ def test_concurrent_401_reuses_single_rotated_refresh_token(requests_mock):
 
     from pyflumeng.constants import URL_OAUTH_TOKEN
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     original_access = auth.token["access_token"]
     renewed_access = jwt.encode(
         {
@@ -175,7 +217,7 @@ def test_401_retries_replayable_request_bodies(requests_mock):
         json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
     )
     for body in (b"payload", "payload", {"value": "payload"}, [("value", "payload")]):
-        auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
         sent = []
 
         def send(method, url, sent=sent, **kwargs):
@@ -205,7 +247,7 @@ def test_401_rewinds_seekable_request_streams(requests_mock):
         json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
     )
     for form in ("data", "form", "file", "file_tuple"):
-        auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
         stream = BytesIO(b"prefixpayload")
         stream.seek(6)
         if form == "data":
@@ -255,7 +297,7 @@ def test_non_replayable_stream_is_not_retried(requests_mock):
         json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
     )
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     session = Session()
     sent = []
 
@@ -278,7 +320,7 @@ def test_malformed_success_body_is_not_silently_accepted(requests_mock):
     from pyflumeng.constants import API_BASE_URL
     from pyflumeng.errors import FlumeResponseError
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/{auth.user_id}"
     requests_mock.get(url, [{"text": "not-json"}, {"json": []}, {"status_code": 204}])
     client = FlumeClient(auth)
@@ -295,7 +337,7 @@ def test_multipart_401_retry_sends_full_payload(requests_mock):
 
     from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
 
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     endpoint = f"{API_BASE_URL}/users/{auth.user_id}/upload"
     requests_mock.post(endpoint, [{"status_code": 401}, {"json": {"success": True}}])
     requests_mock.post(
@@ -329,7 +371,7 @@ def test_401_does_not_replay_consumed_form_iterables(requests_mock):
         URL_OAUTH_TOKEN,
         json={"data": [dict(CONST_FLUME_TOKEN, refresh_token="rotated")]},
     )
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     sent = []
 
     def send(method, url, **kwargs):
@@ -376,7 +418,7 @@ def test_failed_401_refresh_restores_caller_stream(requests_mock, failure):
         on_token_change = fail_to_save
         error_type = OSError
 
-    auth = FlumeAuth(
+    auth = PersonalAuth(
         "user",
         "password",
         "id",

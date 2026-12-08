@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+import pyflumeng
 from pyflumeng import (
     AccuracyResult,
     Budget,
@@ -15,18 +16,15 @@ from pyflumeng import (
     DoNotAlertSchedule,
     DoNotAlertWeekday,
     FlumeClient,
-    FlumeData,
     FlumeModel,
-    FlumeNotificationList,
-    FlumePortalAuth,
     FlumeResponse,
-    FlumeUsageAlertList,
     LocationProfileField,
     LocationProfiles,
     Notification,
     NotificationPreference,
     NotificationUsageDetail,
     PersonalAuth,
+    PortalAuth,
     Span,
     SpanDataPoint,
     Subscription,
@@ -39,12 +37,9 @@ from pyflumeng import (
 )
 from pyflumeng.auth import PORTAL_OAUTH_AUTHORIZE_URL, PORTAL_OAUTH_TOKEN_URL
 from pyflumeng.constants import API_BASE_URL, PORTAL_API_URL, URL_OAUTH_TOKEN
-from pyflumeng.devices import FlumeDeviceList
 from pyflumeng.errors import FlumeCapabilityError, FlumeRateLimitError
-from pyflumeng.leak import FlumeLeakList
 from pyflumeng.rate_limit import RateLimitState
 
-PortalAuth = FlumePortalAuth
 PORTAL_AUTHORIZE_URL = PORTAL_OAUTH_AUTHORIZE_URL
 PERSONAL_TOKEN_URL = URL_OAUTH_TOKEN
 PORTAL_TOKEN_URL = PORTAL_OAUTH_TOKEN_URL
@@ -251,33 +246,6 @@ def test_list_devices_matches_portal_pagination_query(requests_mock):
     )
 
 
-def test_usage_rule_read_does_not_change_legacy_usage_pagination(requests_mock):
-    """Rule reads must not make an existing usage-alert page unavailable."""
-    from pyflumeng import FlumeUsageAlertList
-
-    usage_url = "https://api.flumetech.com/users/12345/usage-alerts"
-    rule_url = "https://api.flumetech.com/users/12345/devices/device/rules/usage-alerts"
-    requests_mock.get(
-        usage_url,
-        json={
-            "data": [{"id": 1}],
-            "pagination": {"next": "/users/12345/usage-alerts?offset=1"},
-        },
-    )
-    requests_mock.get(rule_url, json={"data": [{"id": "rule"}], "pagination": None})
-    requests_mock.get(
-        "https://api.flumetech.com/users/12345/usage-alerts?offset=1",
-        json={"data": [{"id": 2}], "pagination": None},
-    )
-    legacy = FlumeUsageAlertList(auth())
-    legacy.get_usage_alert_rules("device")
-
-    next_alerts = legacy.get_next_usage_alerts()
-    assert len(next_alerts) == 1
-    assert next_alerts[0].id == 2
-    assert legacy.has_next is False
-
-
 def test_client_refreshes_once_after_401(requests_mock):
     """A stale access token is refreshed and the request is retried once."""
     requests_mock.get(
@@ -432,7 +400,7 @@ def test_portal_query_batches_and_combines_more_than_ten_queries(requests_mock):
     )
     queries = [{"request_id": str(index)} for index in range(12)]
 
-    result = client.portal_query("device", {"queries": queries})
+    result = client.query("device", {"queries": queries})
 
     assert len(requests_mock.request_history) == 2
     assert len(requests_mock.request_history[0].json()["queries"]) == 10
@@ -470,6 +438,22 @@ def test_portal_resource_wrappers_match_frontend_routes(requests_mock):
         "/rules/usage-alerts/rule/do-not-alert-schedules/16158",
     )
     assert requests_mock.last_request.json() == {"active": False}
+
+
+def test_delete_integration_supports_item_and_collection_routes(requests_mock):
+    """Deleting an integration uses the requested route and optional API body."""
+    url = PORTAL_API_URL + "/users/12345/devices/device/integrations"
+    requests_mock.delete(url, json={"data": []})
+    requests_mock.delete(url + "/shutoff", json={"data": []})
+    client = FlumeClient(
+        PortalAuth("user@example.com", "password", flume_token=token())
+    )
+
+    assert client.delete_integration("device", "shutoff") == []
+    assert requests_mock.last_request.url == url + "/shutoff"
+    assert client.delete_integration("device", payload={"type": "SHUTOFF_VALVE"}) == []
+    assert requests_mock.last_request.url == url
+    assert requests_mock.last_request.json() == {"type": "SHUTOFF_VALVE"}
 
 
 def test_span_read_matches_live_portal_shape_and_roundtrips(requests_mock):
@@ -624,6 +608,27 @@ def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_moc
     }
 
 
+def test_usage_breakdown_without_spans_does_not_infer_indoor(requests_mock):
+    requests_mock.get(
+        PORTAL_API_URL + "/users/12345/devices/device/spans",
+        json={"data": []},
+    )
+    requests_mock.post(
+        PORTAL_API_URL + "/users/12345/devices/device/query",
+        json={"data": [{"usage_breakdown_total": [{"value": 123.0}]}]},
+    )
+    client = FlumeClient(
+        PortalAuth("user@example.com", "password", flume_token=token())
+    )
+
+    breakdown = client.get_usage_breakdown(
+        "device", "2026-12-01 00:00:00", "2026-12-02 00:00:00"
+    )
+
+    assert breakdown.total_usage == 123.0
+    assert breakdown.categories == []
+
+
 def test_portal_accuracy_payload_wrapper(requests_mock):
     """The accuracy helper constructs the same fields as the portal form."""
     requests_mock.post(
@@ -672,7 +677,7 @@ def test_meter_accuracy_keeps_api_list_shape_and_types_items(requests_mock):
         },
     )
 
-    result = FlumeClient(auth()).get_meter_accuracy("device")
+    result = FlumeClient(auth()).list_meter_accuracy("device")
 
     assert isinstance(result, list)
     assert len(result) == 1
@@ -714,7 +719,7 @@ def test_portal_list_helpers_follow_pagination(requests_mock):
         "one",
         "two",
     ]
-    assert [item["id"] for item in client.get_purchase_options("device")] == [
+    assert [item["id"] for item in client.list_purchase_options("device")] == [
         "option-one",
         "option-two",
     ]
@@ -741,6 +746,32 @@ def test_iter_pages_returns_typed_envelopes(requests_mock):
     assert pages[0].data[0].id == "one"
     assert pages[0].next_url.endswith("offset=1")
     assert pages[1].data[0].id == "two"
+
+
+def test_pagination_preserves_filters_and_respects_server_page_controls(requests_mock):
+    url = API_BASE_URL + "/users/12345/devices"
+    requests_mock.get(
+        url,
+        json={
+            "data": [{"id": "one"}],
+            "pagination": {"next": "/users/12345/devices?offset=5&limit=5"},
+        },
+    )
+    requests_mock.get(url + "?offset=5&limit=5", json={"data": [{"id": "two"}]})
+
+    client = FlumeClient(auth())
+    assert [device.id for device in client.list_devices(limit=10, read=False)] == [
+        "one",
+        "two",
+    ]
+    first = parse_qs(urlsplit(requests_mock.request_history[0].url).query)
+    second = parse_qs(urlsplit(requests_mock.request_history[1].url).query)
+    assert first["limit"] == ["10"]
+    assert second["offset"] == ["5"]
+    assert second["limit"] == ["5"]
+    assert second["read"] == ["false"]
+    assert second["location"] == ["true"]
+    assert second["user"] == ["true"]
 
 
 def test_iter_pages_rejects_repeated_links(requests_mock):
@@ -918,9 +949,9 @@ def test_portal_read_aliases_use_working_user_scoped_routes(requests_mock):
         PortalAuth("user@example.com", "password", flume_token=token())
     )
 
-    assert client.list_portal_devices()[0].id == "device"
-    assert client.list_portal_notifications()[0].id == "notice"
-    assert client.get_portal_current_flow("device").gpm == 1.5
+    assert client.list_devices()[0].id == "device"
+    assert client.list_notifications()[0].id == "notice"
+    assert client.get_current_flow("device").gpm == 1.5
 
     assert client.base_url == PORTAL_API_URL
 
@@ -933,7 +964,7 @@ def test_get_notification_filters_collection_because_item_get_is_not_supported(
         PORTAL_API_URL + "/users/12345/notifications",
         json={
             "success": True,
-            "data": [{"id": "first"}, {"id": "wanted"}],
+            "data": [{"id": "first", "read": False}, {"id": "wanted", "read": True}],
             "pagination": None,
         },
     )
@@ -947,6 +978,7 @@ def test_get_notification_filters_collection_because_item_get_is_not_supported(
     assert notification.id == "wanted"
     assert requests_mock.call_count == 1
     assert requests_mock.last_request.path == "/users/12345/notifications"
+    assert "read" not in parse_qs(urlsplit(requests_mock.last_request.url).query)
 
 
 def test_portal_services_match_frontend_user_scoped_routes(requests_mock):
@@ -973,12 +1005,10 @@ def test_portal_services_match_frontend_user_scoped_routes(requests_mock):
         )
     )
 
-    client.create_portal_location({"name": "test"})
-    client.update_portal_notification("notice", {"read": True})
-    client.grant_portal_location_access(
-        "location", {"email_address": "guest@example.com"}
-    )
-    assert client.list_portal_clients()[0].name == "client"
+    client.create_location({"name": "test"})
+    client.update_notification("notice", {"read": True})
+    client.grant_location_access("location", {"email_address": "guest@example.com"})
+    assert client.list_clients()[0].name == "client"
 
     assert [request.path for request in requests_mock.request_history] == [
         "/users/12345/locations",
@@ -986,91 +1016,6 @@ def test_portal_services_match_frontend_user_scoped_routes(requests_mock):
         "/users/12345/locations/location/access",
         "/users/12345/clients",
     ]
-
-
-def test_legacy_helpers_use_portal_host_and_keep_pagination_on_portal(requests_mock):
-    """Legacy helpers route PortalAuth reads and next pages to api.flumewater.com."""
-    auth_obj = PortalAuth("user@example.com", "password", flume_token=token())
-    devices_url = PORTAL_API_URL + "/users/12345/devices"
-    query_url = PORTAL_API_URL + "/users/12345/devices/device/query"
-    leak_url = PORTAL_API_URL + "/users/12345/devices/device/leaks/active"
-    notifications_url = PORTAL_API_URL + "/users/12345/notifications"
-    notification_next = "/users/12345/notifications?offset=1&limit=1"
-    usage_url = PORTAL_API_URL + "/users/12345/usage-alerts"
-    usage_next = "/users/12345/usage-alerts?offset=1&limit=1"
-
-    requests_mock.get(
-        devices_url,
-        json={"success": True, "data": [{"id": "device"}]},
-    )
-    requests_mock.post(
-        query_url,
-        json={"success": True, "data": [{"window": [{"value": 12.5}]}]},
-    )
-    requests_mock.get(
-        leak_url,
-        json={"success": True, "data": [{"id": "leak", "active": True}]},
-    )
-    requests_mock.get(
-        notifications_url,
-        json={
-            "success": True,
-            "data": [{"id": "notice-1"}],
-            "pagination": {"next": notification_next},
-        },
-    )
-    requests_mock.get(
-        PORTAL_API_URL + notification_next,
-        json={"success": True, "data": [{"id": "notice-2"}], "pagination": None},
-    )
-    requests_mock.get(
-        usage_url,
-        json={
-            "success": True,
-            "data": [{"id": "usage-1"}],
-            "pagination": {"next": usage_next},
-        },
-    )
-    requests_mock.get(
-        PORTAL_API_URL + usage_next,
-        json={"success": True, "data": [{"id": "usage-2"}], "pagination": None},
-    )
-
-    assert FlumeDeviceList(auth_obj).device_list[0].id == "device"
-    data = FlumeData(
-        auth_obj,
-        "device",
-        "America/Los_Angeles",
-        query_payload={
-            "queries": [
-                {
-                    "request_id": "window",
-                    "bucket": "MON",
-                    "since_datetime": "2026-09-01 00:00:00",
-                    "until_datetime": "2026-09-06 21:02:00",
-                    "operation": "SUM",
-                    "units": "GALLONS",
-                }
-            ]
-        },
-        update_on_init=False,
-    )
-    data.update_force()
-    assert data.values == {"window": 12.5}
-    assert FlumeLeakList(auth_obj, "device").leak_alert_list[0].active is True
-
-    notices = FlumeNotificationList(auth_obj)
-    assert notices.notification_list[0].id == "notice-1"
-    assert notices.get_next_notifications()[0].id == "notice-2"
-
-    usage = FlumeUsageAlertList(auth_obj)
-    assert usage.usage_alert_list[0].id == "usage-1"
-    assert usage.get_next_usage_alerts()[0].id == "usage-2"
-
-    assert all(
-        request.url.startswith(PORTAL_API_URL)
-        for request in requests_mock.request_history
-    )
 
 
 def test_client_returns_typed_models(requests_mock):
@@ -1119,23 +1064,6 @@ def test_response_returns_typed_envelope_and_metadata(requests_mock):
     assert response.message == "Record successfully updated"
     assert isinstance(response.data[0], UsageAlertRule)
     assert response.data[0].active is False
-
-
-def test_legacy_resource_classes_return_models(requests_mock):
-    """The original class names use the same typed model layer."""
-    requests_mock.get(
-        API_BASE_URL + "/users/12345/devices",
-        json={"success": True, "data": [{"id": "device"}]},
-    )
-    requests_mock.get(
-        API_BASE_URL + "/users/12345/devices/device/leaks/active",
-        json={"success": True, "data": [{"id": "leak", "active": True}]},
-    )
-    devices = FlumeDeviceList(auth())
-    leaks = FlumeLeakList(auth(), "device")
-
-    assert isinstance(devices.device_list[0], Device)
-    assert leaks.leak_alert_list[0].active is True
 
 
 def test_list_spans_rejects_string_span_types(requests_mock):
@@ -1228,7 +1156,7 @@ def test_usage_alert_history_has_typed_query_windows(requests_mock):
         PortalAuth("user@example.com", "password", flume_token=token())
     )
 
-    history = client.list_usage_alert_history()
+    history = client.list_usage_alerts()
 
     assert isinstance(history[0], UsageAlert)
     assert isinstance(history[0].query, UsageAlertQuery)
@@ -1300,7 +1228,7 @@ def test_notification_usage_detail_is_safe_for_sparse_notification():
 
 def test_usage_rule_payload_builder_validates_portal_limits_and_smart_leak_fields():
     """Rule helpers enforce the current portal form and Smart Leak edit semantics."""
-    payload = FlumeClient.build_usage_alert_rule_payload(
+    payload = pyflumeng.build_usage_alert_rule_payload(
         "Irrigation",
         4.5,
         10,
@@ -1317,7 +1245,7 @@ def test_usage_rule_payload_builder_validates_portal_limits_and_smart_leak_field
         "shutoff_config": {"active": True},
     }
 
-    smart = FlumeClient.build_smart_leak_rule_payload(30, notify_every=60)
+    smart = pyflumeng.build_smart_leak_rule_payload(30, notify_every=60)
     assert smart == {
         "active": True,
         "duration": 30,
@@ -1329,19 +1257,19 @@ def test_usage_rule_payload_builder_validates_portal_limits_and_smart_leak_field
     assert "shutoff_config" not in smart
 
     with pytest.raises(ValueError, match="32"):
-        FlumeClient.build_usage_alert_rule_payload("x" * 33, 1, 10)
+        pyflumeng.build_usage_alert_rule_payload("x" * 33, 1, 10)
     with pytest.raises(ValueError, match="40.9"):
-        FlumeClient.build_usage_alert_rule_payload("Rule", 41, 10)
+        pyflumeng.build_usage_alert_rule_payload("Rule", 41, 10)
     with pytest.raises(ValueError, match="1439"):
-        FlumeClient.build_usage_alert_rule_payload("Rule", 1, 4)
+        pyflumeng.build_usage_alert_rule_payload("Rule", 1, 4)
 
 
 def test_usage_rule_payload_builder_enforces_live_repeat_interval_constraint():
     """Custom rules require repeat notifications at least twice the duration."""
-    defaulted = FlumeClient.build_usage_alert_rule_payload("Rule", 5, 15)
+    defaulted = pyflumeng.build_usage_alert_rule_payload("Rule", 5, 15)
     assert defaulted["notify_every"] == 30
 
-    boundary = FlumeClient.build_usage_alert_rule_payload(
+    boundary = pyflumeng.build_usage_alert_rule_payload(
         "Boundary",
         40.9,
         1439,
@@ -1354,11 +1282,11 @@ def test_usage_rule_payload_builder_enforces_live_repeat_interval_constraint():
     assert boundary["active"] is False
 
     with pytest.raises(ValueError, match="twice duration"):
-        FlumeClient.build_usage_alert_rule_payload("Rule", 5, 15, notify_every=0)
+        pyflumeng.build_usage_alert_rule_payload("Rule", 5, 15, notify_every=0)
     with pytest.raises(ValueError, match="twice duration"):
-        FlumeClient.build_usage_alert_rule_payload("Rule", 5, 15, notify_every=29)
+        pyflumeng.build_usage_alert_rule_payload("Rule", 5, 15, notify_every=29)
     with pytest.raises(ValueError, match="twice duration"):
-        FlumeClient.build_usage_alert_rule_payload(
+        pyflumeng.build_usage_alert_rule_payload(
             "Boundary", 40.9, 1439, notify_every=2877
         )
 
@@ -1391,7 +1319,7 @@ def test_configured_usage_rule_create_uses_safe_dynamic_repeat_default(requests_
 
 def test_do_not_alert_builder_matches_weekly_portal_model_and_omits_empty_spans():
     """DNA builder validates times/days and reproduces the portal schedule model."""
-    payload = FlumeClient.build_do_not_alert_schedule_payload(
+    payload = pyflumeng.build_do_not_alert_schedule_payload(
         "Watering",
         "04:00",
         "06:00:00",
@@ -1417,22 +1345,22 @@ def test_do_not_alert_builder_matches_weekly_portal_model_and_omits_empty_spans(
     assert "span_types" not in payload
 
     with pytest.raises(ValueError, match="4 minutes"):
-        FlumeClient.build_do_not_alert_schedule_payload(
+        pyflumeng.build_do_not_alert_schedule_payload(
             "Too short", "04:00", "04:03", ["MO"]
         )
     with pytest.raises(ValueError, match="1 and 10"):
-        FlumeClient.build_do_not_alert_schedule_payload(
+        pyflumeng.build_do_not_alert_schedule_payload(
             "Bad repeat", "04:00", "06:00", ["MO"], interval=11
         )
     with pytest.raises(ValueError, match="weekdays"):
-        FlumeClient.build_do_not_alert_schedule_payload(
+        pyflumeng.build_do_not_alert_schedule_payload(
             "Bad day", "04:00", "06:00", ["XX"]
         )
 
 
 def test_budget_payload_uses_portal_percentage_conversion():
     """Budget UX stays percentage-based while API thresholds remain absolute usage."""
-    payload = FlumeClient.build_budget_payload(
+    payload = pyflumeng.build_budget_payload(
         "Monthly Budget",
         BudgetPeriod.MONTHLY,
         18700,
@@ -1450,7 +1378,7 @@ def test_budget_payload_uses_portal_percentage_conversion():
     assert budget.threshold_percentages == [90, 100]
 
     # JavaScript Math.round(2.5) is 3; Python round(2.5) would be 2.
-    tie = FlumeClient.build_budget_payload(
+    tie = pyflumeng.build_budget_payload(
         "Tie",
         BudgetPeriod.DAILY,
         10,
@@ -1528,13 +1456,13 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
     }
     client.share_location("location", "guest@example.com")
     assert requests_mock.last_request.json() == {"email_address": "guest@example.com"}
-    client.relabel_span("device", "span", "IRRIGATION")
+    client.update_span_type("device", "span", "IRRIGATION")
     assert requests_mock.last_request.json() == {"type": "IRRIGATION"}
     profiles = client.get_location_profiles()
     assert isinstance(profiles, LocationProfiles)
     assert isinstance(profiles.indoor[0], LocationProfileField)
     assert profiles.indoor[0].field == "toilet"
-    accuracy = client.check_meter_accuracy("device")
+    accuracy = client.list_meter_accuracy("device")
     assert isinstance(accuracy[0], AccuracyResult)
 
 
@@ -1549,7 +1477,7 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
         lambda client: client.delete_subscription("subscription"),
         lambda client: client.grant_location_access("location", {}),
         lambda client: client.revoke_location_access("location", "access"),
-        lambda client: client.relabel_span("device", "span", "OUTDOOR"),
+        lambda client: client.update_span_type("device", "span", "OUTDOOR"),
         lambda client: client.submit_meter_accuracy("device", {}),
     ],
 )
