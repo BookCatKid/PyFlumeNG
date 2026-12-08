@@ -121,7 +121,9 @@ API (`bucket="MON"`, `operation="SUM"`) and uses that result as
 single displayed `Outdoor` category. `Indoor` is derived as the residual
 whole-house total after subtracting every other displayed classified category;
 the live account returned no raw `INDOOR` spans even while the portal displayed
-Indoor usage. Explicit categories such as Shower, Toilet, Clothes Washer, and
+Indoor usage. The residual is labeled Indoor only when classified spans exist.
+Without spans, the category list is empty rather than treating all usage as
+Indoor. Explicit categories such as Shower, Toilet, Clothes Washer, and
 Dishwasher remain direct sums of their raw classified spans.
 
 Categories are sorted by usage descending and expose the displayed

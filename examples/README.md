@@ -5,7 +5,7 @@ password.
 
 ## Manage a usage-alert rule
 
-List every rule with its current state, choose one, and explicitly set it to
+List every water sensor's rules with their current states, choose one, and explicitly set it to
 `true` (enabled) or `false` (disabled):
 
 ```console

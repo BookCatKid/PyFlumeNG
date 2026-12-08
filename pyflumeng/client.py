@@ -1,7 +1,7 @@
 """Complete resource client for documented and portal-discovered Flume routes."""
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import (
     Any,
     Dict,
@@ -510,21 +510,57 @@ class FlumeClient:
     def get_usage_summary(
         self,
         device_id: ResourceId,
-        device_tz: str,
+        device_tz: Optional[str] = None,
         *,
         scan_interval: timedelta = timedelta(minutes=5),
     ) -> UsageSummary:
         """Read seven water-usage totals in gallons using one device query."""
-        now = datetime.now(ZoneInfo(device_tz))
+        if device_tz is None:
+            device_tz = next(
+                (
+                    device.location.tz
+                    for device in self.list_devices(type=2)
+                    if str(device.id) == str(device_id)
+                    and device.location is not None
+                    and device.location.tz
+                ),
+                None,
+            )
+            if device_tz is None:
+                raise ValueError("Device timezone not found; pass device_tz explicitly")
+
+        zone = ZoneInfo(device_tz)
+        now_utc = datetime.now(timezone.utc)
+        now = now_utc.astimezone(zone)
         today = now.replace(hour=0, minute=0, second=0, microsecond=0)
         windows = (
-            ("current_interval", "MIN", now - scan_interval, "SUM"),
+            (
+                "current_interval",
+                "MIN",
+                (now_utc - scan_interval).astimezone(zone),
+                "SUM",
+            ),
             ("today", "DAY", today, "SUM"),
             ("week_to_date", "DAY", today - timedelta(days=today.weekday()), "SUM"),
             ("month_to_date", "MON", today.replace(day=1), None),
-            ("last_60_min", "MIN", now - timedelta(minutes=60), "SUM"),
-            ("last_24_hrs", "HR", now - timedelta(hours=24), "SUM"),
-            ("last_30_days", "DAY", now - timedelta(days=30), "SUM"),
+            (
+                "last_60_min",
+                "MIN",
+                (now_utc - timedelta(minutes=60)).astimezone(zone),
+                "SUM",
+            ),
+            (
+                "last_24_hrs",
+                "HR",
+                (now_utc - timedelta(hours=24)).astimezone(zone),
+                "SUM",
+            ),
+            (
+                "last_30_days",
+                "DAY",
+                (now_utc - timedelta(days=30)).astimezone(zone),
+                "SUM",
+            ),
         )
         queries: List[JSONValue] = []
         until = now.replace(second=0, microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
@@ -1525,9 +1561,10 @@ class FlumeClient:
             units,
         )
         explicit_usage = sum(usage_by_type.values())
-        indoor_usage = max(total_usage - explicit_usage, 0.0)
-        usage_by_type["INDOOR"] = indoor_usage
-        counts_by_type["INDOOR"] = 0
+        if spans:
+            indoor_usage = max(total_usage - explicit_usage, 0.0)
+            usage_by_type["INDOOR"] = indoor_usage
+            counts_by_type["INDOOR"] = 0
 
         categories = [
             UsageBreakdownCategory(

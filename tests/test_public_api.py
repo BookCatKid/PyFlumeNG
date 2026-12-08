@@ -232,6 +232,64 @@ def test_usage_summary_uses_pyflume_windows_in_one_query(
     assert result.week_to_date == 1406.07065872
 
 
+def test_usage_summary_discovers_device_timezone(requests_mock, monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 6, 23, 37, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("pyflumeng.client.datetime", FixedDatetime)
+    devices = json.loads((Path(__file__).parent / "fixtures/devices.json").read_text())
+    sensor_id = devices["data"][0]["id"]
+    requests_mock.get(API_BASE_URL + "/users/user_id/devices", json=devices)
+    requests_mock.post(
+        API_BASE_URL + f"/users/user_id/devices/{sensor_id}/query",
+        json={"data": [{"today": [{"value": 12.5}]}]},
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+
+    summary = client.get_usage_summary(sensor_id)
+
+    assert summary.today == 12.5
+    assert requests_mock.call_count == 2
+    assert requests_mock.request_history[0].qs["type"] == ["2"]
+    assert (
+        requests_mock.request_history[1].json()["queries"][1]["until_datetime"]
+        == "2026-12-06 15:37:00"
+    )
+
+
+@pytest.mark.parametrize(
+    ("now_utc", "expected_start"),
+    [
+        (datetime(2026, 3, 8, 11, 30, tzinfo=timezone.utc), "2026-03-07 03:30:00"),
+        (datetime(2026, 11, 1, 12, 30, tzinfo=timezone.utc), "2026-10-31 05:30:00"),
+    ],
+)
+def test_usage_summary_rolling_day_is_24_elapsed_hours(
+    requests_mock, monkeypatch, now_utc, expected_start
+):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now_utc.astimezone(tz)
+
+    monkeypatch.setattr("pyflumeng.client.datetime", FixedDatetime)
+    requests_mock.post(
+        API_BASE_URL + "/users/user_id/devices/device/query",
+        json={"data": [{}]},
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+
+    client.get_usage_summary("device", "America/Los_Angeles")
+
+    windows = {
+        query["request_id"]: query
+        for query in requests_mock.last_request.json()["queries"]
+    }
+    assert windows["last_24_hrs"]["since_datetime"] == expected_start
+
+
 def test_usage_summary_handles_empty_and_multiple_samples(requests_mock, monkeypatch):
     class FixedDatetime(datetime):
         @classmethod

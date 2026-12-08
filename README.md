@@ -43,7 +43,7 @@ for notification in client.list_notifications():
     print(notification.id)
 
 sensor_id = "sensor_device_id"
-summary = client.get_usage_summary(sensor_id, device_tz="America/Los_Angeles")
+summary = client.get_usage_summary(sensor_id)
 print(summary.today, summary.week_to_date)
 
 leak = client.get_leak(sensor_id)

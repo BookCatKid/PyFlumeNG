@@ -27,7 +27,7 @@ def main() -> None:
     )
 
     rules = []
-    for device in client.list_devices():
+    for device in client.list_devices(type=2):
         for rule in client.list_usage_alert_rules(str(device.id)):
             rules.append((device, rule))
 

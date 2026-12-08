@@ -28,11 +28,13 @@ Use the ID of a water sensor shown by `client.list_devices()`. Dates use the dev
 Use `get_usage_summary()` for the seven common gallon totals from PyFlume's `FlumeData`, without manually calculating time windows. With the same `client` and sensor ID:
 
 ```python
-summary = client.get_usage_summary(sensor_id, device_tz="America/Los_Angeles")
+summary = client.get_usage_summary(sensor_id)
 print(summary.today, summary.week_to_date, summary.last_30_days)
 ```
 
-`scan_interval=timedelta(minutes=5)` is the default lookback for `current_interval`, which is a volume in gallons, not a flow rate. Pass a different `timedelta` to change that window. The other six totals use their respective device-local time windows. Results are a typed `UsageSummary`, with `None` for any window without exactly one summary sample. Each call fetches fresh data in one query.
+`scan_interval=timedelta(minutes=5)` is the default lookback for `current_interval`, which is a volume in gallons, not a flow rate. Pass a different `timedelta` to change that window. The other six totals use their respective device-local time windows. Results are a typed `UsageSummary`, with `None` for any window without exactly one summary sample. When `device_tz` is omitted, the client finds the timezone from the sensor's
+location in an additional device-list request. Pass `device_tz` to make each
+fresh summary a single API query.
 
 ## Custom queries
 

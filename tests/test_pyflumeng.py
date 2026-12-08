@@ -608,6 +608,27 @@ def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_moc
     }
 
 
+def test_usage_breakdown_without_spans_does_not_infer_indoor(requests_mock):
+    requests_mock.get(
+        PORTAL_API_URL + "/users/12345/devices/device/spans",
+        json={"data": []},
+    )
+    requests_mock.post(
+        PORTAL_API_URL + "/users/12345/devices/device/query",
+        json={"data": [{"usage_breakdown_total": [{"value": 123.0}]}]},
+    )
+    client = FlumeClient(
+        PortalAuth("user@example.com", "password", flume_token=token())
+    )
+
+    breakdown = client.get_usage_breakdown(
+        "device", "2026-12-01 00:00:00", "2026-12-02 00:00:00"
+    )
+
+    assert breakdown.total_usage == 123.0
+    assert breakdown.categories == []
+
+
 def test_portal_accuracy_payload_wrapper(requests_mock):
     """The accuracy helper constructs the same fields as the portal form."""
     requests_mock.post(
