@@ -6,6 +6,8 @@ Typed, synchronous Python client for Flume water monitors, supporting both the d
 pip install PyFlumeNG
 ```
 
+Upgrading from 1.0.0? See the [1.0.1 migration guide](docs/migrating-from-pyflume.md#upgrading-from-pyflumeng-100) for changes to the public API.
+
 ## Getting started
 
 Use `PersonalAuth` with credentials from Flume's API Access settings:
@@ -59,6 +61,8 @@ history = client.get_usage_history(
 for sample in history:
     print(sample.datetime, sample.value)
 ```
+
+For repeated polling, pass the sensor's timezone to `get_usage_summary(sensor_id, device_tz=...)` to skip the extra device lookup. Supply it explicitly if the location has no timezone.
 
 `FlumeClient` provides typed models, automatic pagination, and batched device queries. Use `query()` for custom request payloads; use `get_usage_history()` for typed usage samples.
 

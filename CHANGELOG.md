@@ -2,10 +2,12 @@
 
 ## 1.0.1 (unreleased)
 
-For users moving from PyFlume, see [Migrating from PyFlume](docs/migrating-from-pyflume.md).
+**1.0.1 is the first supported PyFlumeNG 1.x release.** It replaces 1.0.0 as the starting point for public API compatibility. Most upgrades involve renaming calls, but some imports, defaults, and return types changed.
+
+See [Upgrading from PyFlumeNG 1.0.0](docs/migrating-from-pyflume.md#upgrading-from-pyflumeng-100) or [Migrating from PyFlume](docs/migrating-from-pyflume.md).
 
 - Use the canonical `PersonalAuth`, `PortalAuth`, and `FlumeClient` APIs. Remove redundant Portal-prefixed aliases and legacy device, leak, notification, and usage-alert helper classes.
-- Remove the redundant `FlumeData` usage snapshot; use `FlumeClient.query()` or `get_usage_history()` for water usage.
+- Replace `FlumeData` with `get_usage_summary()` for common totals, `get_usage_history()` for samples, or `query()` for custom requests.
 - Make collection return types consistent (`list_leaks()` returns a list), provide proper mutable mapping models, and expose `FlumeResponseError` at package root.
 - Add typed `get_usage_summary()` for the seven common water-usage totals and preserve PyFlume's unread, ascending notification and usage-alert defaults.
 - Classify malformed OAuth responses consistently and support `on_token_change` for both authentication methods.
@@ -21,4 +23,4 @@ For users moving from PyFlume, see [Migrating from PyFlume](docs/migrating-from-
 - Keep the legacy helpers available, without the former implicit polling delays in `FlumeData.update()`.
 - Support Python 3.11 through 3.15. Python 3.8 through 3.10 are no longer supported.
 
-The public Python API is the compatibility commitment beginning with 1.0.1. Flume's undocumented customer-portal endpoints remain controlled by Flume and may change independently of this library.
+Flume controls the undocumented customer-portal endpoints and may change them independently of this library.

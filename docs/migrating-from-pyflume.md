@@ -2,6 +2,24 @@
 
 This guide compares upstream PyFlume 0.8.7 with PyFlumeNG. PyFlumeNG replaces the separate resource helpers with `FlumeClient`. Install `PyFlumeNG` (Python 3.11+) and import from `pyflumeng` instead of `pyflume`.
 
+## Upgrading from PyFlumeNG 1.0.0
+
+Treat 1.0.1 as the starting point for the supported 1.x API. Keep your existing `pyflumeng` imports for `PersonalAuth`, `PortalAuth`, and `FlumeClient`. If you used the older names, the main replacements are below.
+
+| 1.0.0 | 1.0.1 |
+| --- | --- |
+| `FlumeAuth` / `FlumePortalAuth` | `PersonalAuth` / `PortalAuth` |
+| `client.list_portal_devices()` and other portal aliases | Use the same client with `PortalAuth` and call `client.list_devices()` or the corresponding unprefixed method |
+| `client.portal_query(...)` / `client.raw(...)` | `client.query(...)` / `client.request(...)` |
+| `client.list_leaks(device_id)` for a single status | `client.get_leak(device_id)`. The list method now returns a list |
+| `client.list_notifications()` / `client.list_usage_alerts()` without a read filter | Pass `read=None` to keep both read and unread records |
+| `client.get_meter_accuracy(...)` / `client.get_contact_info()` | `client.list_meter_accuracy(...)` / `client.list_contacts()` |
+| `client.build_budget_payload(...)` and similar builders | Import the builder directly from `pyflumeng` |
+| `detail.values` on a notification usage detail | `detail.samples` |
+| `updated = model.update(fields)` | Call `model.update(fields)` and keep using `model`. The method now returns `None` |
+
+For `FlumeData`, call `get_usage_summary()` on each refresh. Pass `scan_interval=timedelta(minutes=60)` to preserve the 1.0.0 default. The new default is five minutes. For units other than gallons, use `get_usage_history()` or `query()`.
+
 ## Replacing the old helpers
 
 | PyFlume | PyFlumeNG |
