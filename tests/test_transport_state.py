@@ -63,6 +63,7 @@ def test_retry_after_clears_on_subsequent_response():
     (
         "https://external.invalid.example/records?offset=2",
         "http://api.flumetech.com/records?offset=2",
+        "https://api.flumetech.com:8443/records?offset=2",
         "https://api.flumetech.com.external.invalid/records?offset=2",
     ),
 )
@@ -87,11 +88,12 @@ def test_pagination_does_not_send_bearer_tokens_to_other_origins(
     assert requests_mock.last_request.url.startswith(first_url)
 
 
-def test_same_origin_absolute_pagination_links_work(requests_mock):
+@pytest.mark.parametrize("port", ["", ":443"])
+def test_same_origin_absolute_pagination_links_work(requests_mock, port):
     from pyflumeng.constants import API_BASE_URL
 
     url = API_BASE_URL + "/users/user_id/devices"
-    next_url = url + "?offset=1&limit=1"
+    next_url = f"{API_BASE_URL}{port}/users/user_id/devices?offset=1&limit=1"
     requests_mock.get(url, json={"data": [{"id": 1}], "pagination": {"next": next_url}})
     requests_mock.get(next_url, json={"data": [{"id": 2}]})
     auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)

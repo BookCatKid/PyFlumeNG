@@ -4,7 +4,7 @@ from copy import copy
 
 import pytest
 
-from pyflumeng import Device, UsageAlertRule
+from pyflumeng import Device, FlumeModel, UsageAlertRule
 from pyflumeng.models import Location, UsageAlertSchedule, User, UserPlan, modelize
 
 
@@ -108,6 +108,22 @@ def test_assigning_typed_nested_models_preserves_identity_and_edits():
     assert isinstance(rule.schedules[1], UsageAlertSchedule)
     first.name = "After"
     assert rule.to_dict()["schedules"][0]["name"] == "After"
+
+
+def test_nested_models_use_the_declared_resource_type():
+    location = FlumeModel({"name": "Home", "custom": 42})
+    device = Device({"location": location})
+    assert isinstance(device.location, Location)
+    assert device.location.city is None
+    assert device.location.to_dict() == location.to_dict()
+
+    schedule = UsageAlertSchedule({"schedule_id": 1})
+    rule = UsageAlertRule()
+    rule.update({"schedules": [schedule, FlumeModel({"schedule_id": 2})]})
+    assert rule.schedules[0] is schedule
+    assert isinstance(rule.schedules[1], UsageAlertSchedule)
+    assert rule.schedules[1].schedule_id == 2
+    assert rule.schedules[1].active is False
 
 
 def test_deleting_attributes_keeps_mapping_consistent():

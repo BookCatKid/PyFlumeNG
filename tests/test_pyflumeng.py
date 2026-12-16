@@ -624,6 +624,9 @@ def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_moc
         (["SHOWER"], {"SHOWER": 10}),
         (["INDOOR"], {"INDOOR": 5}),
         (["IRRIGATION"], {"OUTDOOR": 85}),
+        (["OUTDOOR"], {"OUTDOOR": 85}),
+        (["outdoor", "INDOOR"], {"OUTDOOR": 85, "INDOOR": 5}),
+        (["IRRIGATION", "OUTDOOR"], {"OUTDOOR": 85}),
         (["SHOWER", "INDOOR"], {"SHOWER": 10, "INDOOR": 5}),
     ],
 )
@@ -635,7 +638,7 @@ def test_filtered_breakdown_does_not_count_omitted_spans_as_indoor(
         return {
             "data": [
                 {"type": key, "total": total}
-                for key, total in [("SHOWER", 10), ("IRRIGATION", 85)]
+                for key, total in [("SHOWER", 10), ("IRRIGATION", 75), ("OUTDOOR", 10)]
                 if key in types
             ]
         }

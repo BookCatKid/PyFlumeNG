@@ -88,6 +88,20 @@ from .types import JSONDict, JSONValue, RequestParams, ResourceId
 ModelT = TypeVar("ModelT", bound=FlumeModel)
 
 
+def _origin(url: str) -> Tuple[str, Optional[str], Optional[int]]:
+    """Compare API origins using the effective HTTP or HTTPS port."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError as exc:
+        raise FlumeResponseError("Invalid Flume request URL") from exc
+    if parts.username is not None:
+        raise FlumeResponseError("Unexpected credentials in Flume request URL")
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, parts.hostname, port
+
+
 def _track_replayable_body(value: Any, positions: List[Tuple[Any, int]]) -> bool:
     if value is None or isinstance(value, (str, bytes, bytearray, int, float, bool)):
         return True
@@ -184,12 +198,7 @@ class FlumeClient:
             if path.startswith("http")
             else urljoin(self.base_url + "/", path.lstrip("/"))
         )
-        target = urlsplit(url)
-        origin = urlsplit(self.base_url)
-        if (target.scheme, target.netloc.lower()) != (
-            origin.scheme,
-            origin.netloc.lower(),
-        ):
+        if _origin(url) != _origin(self.base_url):
             raise FlumeResponseError("Flume request URL is outside the API origin")
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
@@ -1520,9 +1529,13 @@ class FlumeClient:
                 if "IRRIGATION" not in selected_span_types:
                     selected_span_types.append("IRRIGATION")
 
-        for name in span_types or ():
-            if name.upper() not in selected_span_types:
-                selected_span_types.append(name.upper())
+        if requested is not None:
+            # Both raw classifications contribute to the displayed Outdoor total.
+            if requested & {"OUTDOOR", "IRRIGATION"}:
+                requested.update({"OUTDOOR", "IRRIGATION"})
+            selected_span_types.extend(
+                sorted(requested.difference(selected_span_types))
+            )
 
         spans = self.list_spans(
             device_id,
@@ -1568,8 +1581,6 @@ class FlumeClient:
             )
             counts_by_type["INDOOR"] = 0
 
-        if requested is not None and "IRRIGATION" in requested:
-            requested.add("OUTDOOR")
         categories = [
             UsageBreakdownCategory(
                 type=span_type,

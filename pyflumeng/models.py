@@ -11,7 +11,6 @@ from datetime import datetime
 from math import floor
 from typing import (
     Any,
-    Callable,
     ClassVar,
     Dict,
     Generic,
@@ -35,14 +34,13 @@ from .types import JSONDict, JSONValue, ResourceId
 
 ModelT = TypeVar("ModelT", bound="FlumeModel")
 ResponseT = TypeVar("ResponseT")
-ModelFactory = Callable[[Mapping[str, Any]], "FlumeModel"]
 
 
 class FlumeModel(MutableMapping[str, Any]):
     """Open resource model compatible with both attributes and mappings."""
 
     defaults: ClassVar[Dict[str, Any]] = {}
-    nested: ClassVar[Dict[str, ModelFactory]] = {}
+    nested: ClassVar[Dict[str, Type["FlumeModel"]]] = {}
     _present_fields: Set[str]
     _extra_fields: Dict[str, Any]
 
@@ -67,13 +65,12 @@ class FlumeModel(MutableMapping[str, Any]):
                 value = [
                     (
                         model(item)
-                        if isinstance(item, Mapping)
-                        and not isinstance(item, FlumeModel)
+                        if isinstance(item, Mapping) and not isinstance(item, model)
                         else item
                     )
                     for item in value
                 ]
-            elif isinstance(value, Mapping) and not isinstance(value, FlumeModel):
+            elif isinstance(value, Mapping) and not isinstance(value, model):
                 value = model(value)
         if not key.startswith("_") and hasattr(type(self), key):
             descriptor = getattr(type(self), key)

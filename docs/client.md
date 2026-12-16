@@ -118,7 +118,9 @@ The client queries total water use for the requested window with
 `bucket="MIN"` and `operation="SUM"`. This keeps the denominator aligned with
 the window even when it starts or ends partway through an hour or day.
 
-The Outdoor category combines irrigation and outdoor spans. Indoor is the
+In `get_usage_breakdown()`, both `OUTDOOR` and `IRRIGATION` select the combined
+Outdoor category. Use `list_spans()` to request the raw classifications separately.
+Indoor is the
 remaining usage after subtracting all other categories from the whole-house
 total. If there are no classified spans, the category list is empty.
 
