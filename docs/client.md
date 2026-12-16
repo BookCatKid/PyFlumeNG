@@ -114,17 +114,18 @@ for category in breakdown.categories:
     print(category.display_name, category.usage, category.rounded_percentage)
 ```
 
-The denominator is **not** the sum of classified span totals. PyFlumeNG sends a
-whole-window device query using the same live-verified shape as Flume's query
-API (`bucket="MON"`, `operation="SUM"`) and uses that result as
-`total_usage`. Raw `IRRIGATION` and `OUTDOOR` span totals are rolled into the
-single displayed `Outdoor` category. `Indoor` is derived as the residual
-whole-house total after subtracting every other displayed classified category;
-the live account returned no raw `INDOOR` spans even while the portal displayed
-Indoor usage. The residual is labeled Indoor only when classified spans exist.
-Without spans, the category list is empty rather than treating all usage as
-Indoor. Explicit categories such as Shower, Toilet, Clothes Washer, and
-Dishwasher remain direct sums of their raw classified spans.
+The client queries total water use for the requested window with
+`bucket="MIN"` and `operation="SUM"`. This keeps the denominator aligned with
+the window even when it starts or ends partway through an hour or day.
+
+The Outdoor category combines irrigation and outdoor spans. Indoor is the
+remaining usage after subtracting all other categories from the whole-house
+total. If there are no classified spans, the category list is empty.
+
+Use `span_types` to limit the displayed categories. Percentages still use the
+whole-house total, so a filtered result can add up to less than 100%. When a
+filter includes Indoor, the client fetches all classifications to calculate
+the residual before applying the filter.
 
 Categories are sorted by usage descending and expose the displayed
 classification key, display name, usage, exact percentage against the
@@ -204,6 +205,10 @@ Every response also updates `client.rate_limit` when Flume supplies
 72,000-request quota. Live reset epochs vary and are not a fixed local-midnight
 boundary; see [Authentication](auth.md) for the exact observed headers and
 polling implications.
+
+To unlink one integration, pass its ID to `delete_integration(device_id, integration_id)`.
+The collection route requires a nonempty payload, for example
+`delete_integration(device_id, payload={"type": "SHUTOFF_VALVE"})`.
 
 ## Typed results
 

@@ -32,9 +32,19 @@ summary = client.get_usage_summary(sensor_id)
 print(summary.today, summary.week_to_date, summary.last_30_days)
 ```
 
-`scan_interval=timedelta(minutes=5)` is the default lookback for `current_interval`, which is a volume in gallons, not a flow rate. Pass a different `timedelta` to change that window. The other six totals use their respective device-local time windows. Results are a typed `UsageSummary`, with `None` for any window without exactly one summary sample. When `device_tz` is omitted, the client finds the timezone from the sensor's
-location in an additional device-list request. Pass `device_tz` to make each
-fresh summary a single API query.
+`current_interval` measures gallons used in the last five complete minutes by default.
+Set `scan_interval` to a positive `timedelta` in whole minutes to change that window.
+Rolling totals use minute buckets so a request at 15:37 starts the 24-hour
+window at 15:37 the previous day when the UTC offset is unchanged.
+
+A field is `None` if Flume returns zero or multiple samples. The client also
+returns `None` for a window whose local end time equals or precedes its start.
+This can happen at midnight or when clocks go back. The other totals remain
+available in the same request.
+
+When you omit `device_tz`, the client looks up the timezone in the device list,
+including shared sensors. For repeated polling, pass the sensor's `location.tz`
+as `device_tz` to avoid an extra request each time.
 
 ## Custom queries
 

@@ -288,6 +288,43 @@ def test_portal_logout_renews_expired_access_before_revocation(requests_mock):
     ]
 
 
+def test_logout_rotation_skips_persistence_until_revocation_fails(requests_mock):
+    saved = []
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+
+    def persist(token):
+        saved.append(token)
+        raise OSError("storage unavailable")
+
+    auth = PortalAuth(
+        "user", "password", flume_token=CONST_FLUME_TOKEN, on_token_change=persist
+    )
+    auth._decoded_token["exp"] = 0
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+    requests_mock.post(PORTAL_API_URL + "/oauth/logout", json={"success": True})
+    assert auth.logout() == {"success": True}
+    assert requests_mock.last_request.json() == {"refresh_token": "rotated"}
+    assert saved == []
+    assert auth.token is None
+
+
+def test_failed_revocation_persists_logout_rotation(requests_mock):
+    saved = []
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+    auth = PortalAuth(
+        "user", "password", flume_token=CONST_FLUME_TOKEN, on_token_change=saved.append
+    )
+    auth._decoded_token["exp"] = 0
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+    requests_mock.post(PORTAL_API_URL + "/oauth/logout", status_code=500)
+    with pytest.raises(FlumeResponseError):
+        auth.logout()
+    assert saved == [rotated]
+    assert auth.token == rotated
+    auth.ensure_valid()
+    assert saved == [rotated]
+
+
 def test_portal_refresh_without_new_refresh_token_keeps_previous(requests_mock):
     """OAuth refresh responses may omit the unchanged refresh token."""
     auth = PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)

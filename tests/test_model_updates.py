@@ -1,5 +1,7 @@
 """Nested models retain their types when assigned or updated."""
 
+from copy import copy
+
 import pytest
 
 from pyflumeng import Device, UsageAlertRule
@@ -126,3 +128,36 @@ def test_deleting_attributes_keeps_mapping_consistent():
     with pytest.raises(AttributeError):
         del device_with_collision.values
     assert device_with_collision["values"] == [1]
+
+
+def test_setdefault_mutates_stored_nested_values():
+    rule = UsageAlertRule({"id": 5})
+    rule.setdefault("shutoff_config", {})["active"] = True
+    rule.setdefault("schedules", []).append(UsageAlertSchedule({"schedule_id": 42}))
+    assert rule.setdefault("shutoff_config", {}) is rule.shutoff_config
+    assert rule.shutoff_config.active is True
+    assert rule.to_dict() == {
+        "id": 5,
+        "shutoff_config": {"active": True},
+        "schedules": [{"schedule_id": 42}],
+    }
+
+
+def test_shallow_copy_tracks_fields_independently():
+    rule = UsageAlertRule({"id": 5, "values": [1], "schedules": [{"schedule_id": 42}]})
+    patch = copy(rule)
+    assert patch.schedules is rule.schedules
+    assert patch.pop("id") == 5
+    patch["values"] = [2]
+    patch.active = True
+    assert rule.id == rule["id"] == 5
+    assert rule.to_dict() == {
+        "id": 5,
+        "values": [1],
+        "schedules": [{"schedule_id": 42}],
+    }
+    assert patch.to_dict() == {
+        "values": [2],
+        "active": True,
+        "schedules": [{"schedule_id": 42}],
+    }

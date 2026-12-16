@@ -456,6 +456,16 @@ def test_delete_integration_supports_item_and_collection_routes(requests_mock):
     assert requests_mock.last_request.json() == {"type": "SHUTOFF_VALVE"}
 
 
+@pytest.mark.parametrize(
+    "integration_id,payload", [(None, None), (None, {}), ("", None), ("  ", None)]
+)
+def test_delete_integration_requires_selector(requests_mock, integration_id, payload):
+    client = FlumeClient(PortalAuth("u", "p", flume_token=token()))
+    with pytest.raises(ValueError, match="integration_id"):
+        client.delete_integration("device", integration_id, payload=payload)
+    assert requests_mock.call_count == 0
+
+
 def test_span_read_matches_live_portal_shape_and_roundtrips(requests_mock):
     """Portal span reads expose the observed fields and typed series points."""
     url = API_BASE_URL + "/users/12345/devices/device/spans"
@@ -598,7 +608,7 @@ def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_moc
         "queries": [
             {
                 "request_id": "usage_breakdown_total",
-                "bucket": "MON",
+                "bucket": "MIN",
                 "since_datetime": "2026-09-01 00:00:00",
                 "until_datetime": "2026-09-06 23:59:59",
                 "operation": "SUM",
@@ -606,6 +616,42 @@ def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_moc
             }
         ]
     }
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        (["SHOWER"], {"SHOWER": 10}),
+        (["INDOOR"], {"INDOOR": 5}),
+        (["IRRIGATION"], {"OUTDOOR": 85}),
+        (["SHOWER", "INDOOR"], {"SHOWER": 10, "INDOOR": 5}),
+    ],
+)
+def test_filtered_breakdown_does_not_count_omitted_spans_as_indoor(
+    requests_mock, filters, expected
+):
+    def spans(request, context):
+        types = request.qs["types"][0].upper().split(",")
+        return {
+            "data": [
+                {"type": key, "total": total}
+                for key, total in [("SHOWER", 10), ("IRRIGATION", 85)]
+                if key in types
+            ]
+        }
+
+    url = PORTAL_API_URL + "/users/12345/devices/device"
+    requests_mock.get(url + "/spans", json=spans)
+    requests_mock.post(
+        url + "/query", json={"data": [{"usage_breakdown_total": [{"value": 100}]}]}
+    )
+    client = FlumeClient(PortalAuth("u", "p", flume_token=token()))
+    breakdown = client.get_usage_breakdown(
+        "device", "2026-09-01 09:15:00", "2026-09-01 10:25:00", span_types=filters
+    )
+    assert requests_mock.last_request.json()["queries"][0]["bucket"] == "MIN"
+    assert breakdown.total_usage == 100
+    assert {c.type: c.usage for c in breakdown.categories} == expected
 
 
 def test_usage_breakdown_without_spans_does_not_infer_indoor(requests_mock):
@@ -1472,6 +1518,9 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
         lambda client: client.create_budget("device", {"type": "DAILY", "value": 1}),
         lambda client: client.update_budget("device", "budget", {"value": 2}),
         lambda client: client.delete_budget("device", "budget"),
+        lambda client: client.create_location({"name": "Home"}),
+        lambda client: client.update_location("location", {"name": "Home"}),
+        lambda client: client.update_user({"first_name": "Ada"}),
         lambda client: client.create_location_subscription("location", {}),
         lambda client: client.update_subscription("subscription", {}),
         lambda client: client.delete_subscription("subscription"),

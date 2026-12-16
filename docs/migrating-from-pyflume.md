@@ -53,7 +53,7 @@ summary = client.get_usage_summary(
 print(summary.current_interval, summary.today, summary.week_to_date)
 ```
 
-The seven fields are `current_interval`, `today`, `week_to_date`, `month_to_date`, `last_60_min`, `last_24_hrs`, and `last_30_days`. All represent gallons; a field is `None` if Flume does not return exactly one summary sample. The client constructs the device-local time windows and retrieves all seven results in one query. `scan_interval` only sets the lookback for `current_interval` and defaults to five minutes.
+The seven fields are `current_interval`, `today`, `week_to_date`, `month_to_date`, `last_60_min`, `last_24_hrs`, and `last_30_days`. All represent gallons; a field is `None` if Flume does not return exactly one summary sample. The client batches the usable windows into one query. Empty or reversed local windows return `None`. Pass your previous `scan_interval` as a positive whole number of minutes using `timedelta` to keep the same lookback for `current_interval`. The default is five minutes.
 
 Each call fetches fresh results. Unlike the old `FlumeData.update()`, the new method does not cache readings, poll automatically, or impose a two-calls-per-minute delay. For custom query payloads, use `client.query()`; for bucketed samples, use `client.get_usage_history()`. `get_current_flow()` reports gallons per minute, **not** the `current_interval` volume. See [Usage queries](data.md) for examples.
 

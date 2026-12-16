@@ -56,7 +56,7 @@ auth = PersonalAuth(
 )
 ```
 
-After `PortalAuth.logout()` revokes the portal token, callers should remove persisted credentials themselves.
+If `PortalAuth.logout()` needs a fresh token to revoke the session, it calls `on_token_change` for that token only if revocation fails. After successful logout, remove the persisted credentials.
 
 Personal API tokens have narrower scopes. Known portal-only mutations raise `FlumeCapabilityError` before sending a request when given `PersonalAuth`. Temporary service errors and invalid server token responses raise `FlumeResponseError` rather than being mislabeled as invalid credentials.
 

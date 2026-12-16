@@ -515,11 +515,13 @@ class FlumeClient:
         scan_interval: timedelta = timedelta(minutes=5),
     ) -> UsageSummary:
         """Read seven water-usage totals in gallons using one device query."""
+        if scan_interval <= timedelta(0) or scan_interval % timedelta(minutes=1):
+            raise ValueError("scan_interval must be a positive whole number of minutes")
         if device_tz is None:
             device_tz = next(
                 (
                     device.location.tz
-                    for device in self.list_devices(type=2)
+                    for device in self.list_devices(type=2, list_shared=True)
                     if str(device.id) == str(device_id)
                     and device.location is not None
                     and device.location.tz
@@ -530,58 +532,42 @@ class FlumeClient:
                 raise ValueError("Device timezone not found; pass device_tz explicitly")
 
         zone = ZoneInfo(device_tz)
-        now_utc = datetime.now(timezone.utc)
+        now_utc = datetime.now(timezone.utc).replace(second=0, microsecond=0)
         now = now_utc.astimezone(zone)
-        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        windows = (
-            (
-                "current_interval",
-                "MIN",
-                (now_utc - scan_interval).astimezone(zone),
-                "SUM",
-            ),
-            ("today", "DAY", today, "SUM"),
-            ("week_to_date", "DAY", today - timedelta(days=today.weekday()), "SUM"),
-            ("month_to_date", "MON", today.replace(day=1), None),
-            (
-                "last_60_min",
-                "MIN",
-                (now_utc - timedelta(minutes=60)).astimezone(zone),
-                "SUM",
-            ),
-            (
-                "last_24_hrs",
-                "HR",
-                (now_utc - timedelta(hours=24)).astimezone(zone),
-                "SUM",
-            ),
-            (
-                "last_30_days",
-                "DAY",
-                (now_utc - timedelta(days=30)).astimezone(zone),
-                "SUM",
-            ),
-        )
+        today = now.replace(hour=0, minute=0)
+        # Flume sums entire buckets, including the first partial hour or day.
+        windows = {
+            "current_interval": ("MIN", (now_utc - scan_interval).astimezone(zone)),
+            "today": ("DAY", today),
+            "week_to_date": ("DAY", today - timedelta(days=today.weekday())),
+            "month_to_date": ("MON", today.replace(day=1)),
+            "last_60_min": ("MIN", (now_utc - timedelta(hours=1)).astimezone(zone)),
+            "last_24_hrs": ("MIN", (now_utc - timedelta(days=1)).astimezone(zone)),
+            "last_30_days": ("MIN", (now_utc - timedelta(days=30)).astimezone(zone)),
+        }
         queries: List[JSONValue] = []
-        until = now.replace(second=0, microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
-        for name, bucket, since, operation in windows:
+        until = now.strftime("%Y-%m-%d %H:%M:%S")
+        for name, (bucket, since) in windows.items():
+            start = since.strftime("%Y-%m-%d %H:%M:%S")
+            # Offset-free local times can reverse or coincide at fall-back.
+            # At midnight the new calendar period also has no complete minutes.
+            if start >= until:
+                continue
             query: JSONDict = {
                 "request_id": name,
                 "bucket": bucket,
-                "since_datetime": since.replace(second=0, microsecond=0).strftime(
-                    "%Y-%m-%d %H:%M:%S"
-                ),
+                "since_datetime": start,
                 "until_datetime": until,
                 "units": "GALLONS",
             }
-            if operation is not None:
-                query["operation"] = operation
+            if bucket != "MON":
+                query["operation"] = "SUM"
             queries.append(query)
 
         results = self.query(device_id, {"queries": queries})
         response = results[0] if results else QueryResult()
         values: JSONDict = {}
-        for name, _, _, _ in windows:
+        for name in windows:
             samples = response.get(name, [])
             values[name] = samples[0].get("value") if len(samples) == 1 else None
         return UsageSummary(values)
@@ -607,14 +593,17 @@ class FlumeClient:
         )
 
     def create_location(self, payload: JSONDict) -> JSONValue:
+        self._require_capability("portal_writes")
         return self.data("POST", self._user_path("/locations"), json=payload)
 
     def update_location(self, location_id: ResourceId, payload: JSONDict) -> JSONValue:
+        self._require_capability("portal_writes")
         return self.data(
             "PATCH", self._user_path("/locations/{0}".format(location_id)), json=payload
         )
 
     def update_user(self, payload: JSONDict) -> JSONValue:
+        self._require_capability("portal_writes")
         return self.data("PATCH", self._user_path(), json=payload)
 
     def update_password(self, payload: JSONDict) -> JSONValue:
@@ -1412,7 +1401,11 @@ class FlumeClient:
         *,
         payload: Optional[JSONDict] = None,
     ) -> JSONValue:
-        """Unlink an integration using the item or collection route."""
+        """Unlink an integration by ID or an explicit collection selector."""
+        if isinstance(integration_id, str) and not integration_id.strip():
+            raise ValueError("integration_id must not be blank")
+        if integration_id is None and not payload:
+            raise ValueError("Provide an integration_id or a collection payload")
         path = self._user_path("/devices/{0}/integrations".format(device_id))
         if integration_id is not None:
             path += "/{0}".format(integration_id)
@@ -1500,7 +1493,14 @@ class FlumeClient:
         and a readable fallback are used without an additional API request.
         """
         display_names = dict(DEFAULT_PORTAL_SPAN_DISPLAY_NAMES)
-        selected_span_types = span_types
+        if isinstance(span_types, str):
+            raise TypeError("span_types must be a sequence of strings, not a string")
+        requested = (
+            None if span_types is None else {name.upper() for name in span_types}
+        )
+        # Indoor is a residual. Fetch every classification before filtering it.
+        include_indoor = requested is None or "INDOOR" in requested
+        selected_span_types = list(DEFAULT_PORTAL_SPAN_TYPES) if include_indoor else []
         if location_id is not None:
             classifications = self.list_span_types(location_id)
             for classification in classifications:
@@ -1511,16 +1511,18 @@ class FlumeClient:
                         or classification.labeled_as
                         or self._span_display_name(name)
                     )
-            if span_types is None:
-                visible_types = [
-                    classification.name
+            if include_indoor:
+                selected_span_types = [
+                    classification.name.upper()
                     for classification in classifications
                     if classification.name and classification.can_view
                 ]
-                if "IRRIGATION" not in visible_types:
-                    visible_types.append("IRRIGATION")
-                if visible_types:
-                    selected_span_types = visible_types
+                if "IRRIGATION" not in selected_span_types:
+                    selected_span_types.append("IRRIGATION")
+
+        for name in span_types or ():
+            if name.upper() not in selected_span_types:
+                selected_span_types.append(name.upper())
 
         spans = self.list_spans(
             device_id,
@@ -1560,12 +1562,14 @@ class FlumeClient:
             until_datetime,
             units,
         )
-        explicit_usage = sum(usage_by_type.values())
-        if spans:
-            indoor_usage = max(total_usage - explicit_usage, 0.0)
-            usage_by_type["INDOOR"] = indoor_usage
+        if spans and include_indoor:
+            usage_by_type["INDOOR"] = max(
+                total_usage - sum(usage_by_type.values()), 0.0
+            )
             counts_by_type["INDOOR"] = 0
 
+        if requested is not None and "IRRIGATION" in requested:
+            requested.add("OUTDOOR")
         categories = [
             UsageBreakdownCategory(
                 type=span_type,
@@ -1579,6 +1583,7 @@ class FlumeClient:
             for span_type, usage in sorted(
                 usage_by_type.items(), key=lambda item: (-item[1], item[0])
             )
+            if requested is None or span_type in requested
         ]
         return UsageBreakdown(
             since_datetime=since_datetime,
@@ -1603,7 +1608,7 @@ class FlumeClient:
                 "queries": [
                     {
                         "request_id": request_id,
-                        "bucket": "MON",
+                        "bucket": "MIN",
                         "since_datetime": since_datetime,
                         "until_datetime": until_datetime,
                         "operation": "SUM",

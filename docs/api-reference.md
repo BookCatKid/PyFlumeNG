@@ -161,7 +161,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
 - `refresh_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
 - `delete_integration(device_id: ResourceId, integration_id: Optional[ResourceId] = None, *, payload: Optional[JSONDict] = None) -> JSONValue`
-  Unlink an integration using the item or collection route.
+  Unlink an integration by ID or an explicit collection selector.
 - `list_shutoff_integrations(device_id: ResourceId) -> List[Integration]`
   List portal shutoff-valve integrations.
 - `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`

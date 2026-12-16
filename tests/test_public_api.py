@@ -209,8 +209,8 @@ def test_usage_summary_uses_pyflume_windows_in_one_query(
         "week_to_date": ("DAY", "2026-11-30 00:00:00"),
         "month_to_date": ("MON", "2026-12-01 00:00:00"),
         "last_60_min": ("MIN", "2026-12-06 14:37:00"),
-        "last_24_hrs": ("HR", "2026-12-05 15:37:00"),
-        "last_30_days": ("DAY", "2026-11-06 15:37:00"),
+        "last_24_hrs": ("MIN", "2026-12-05 15:37:00"),
+        "last_30_days": ("MIN", "2026-11-06 15:37:00"),
     }
     queries = requests_mock.last_request.json()["queries"]
     assert requests_mock.call_count == 1
@@ -232,7 +232,7 @@ def test_usage_summary_uses_pyflume_windows_in_one_query(
     assert result.week_to_date == 1406.07065872
 
 
-def test_usage_summary_discovers_device_timezone(requests_mock, monkeypatch):
+def test_usage_summary_discovers_shared_device_timezone(requests_mock, monkeypatch):
     class FixedDatetime(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -241,7 +241,11 @@ def test_usage_summary_discovers_device_timezone(requests_mock, monkeypatch):
     monkeypatch.setattr("pyflumeng.client.datetime", FixedDatetime)
     devices = json.loads((Path(__file__).parent / "fixtures/devices.json").read_text())
     sensor_id = devices["data"][0]["id"]
-    requests_mock.get(API_BASE_URL + "/users/user_id/devices", json=devices)
+    # Shared meters are only returned when explicitly requested.
+    requests_mock.get(API_BASE_URL + "/users/user_id/devices", json={"data": []})
+    requests_mock.get(
+        API_BASE_URL + "/users/user_id/devices?list_shared=true", json=devices
+    )
     requests_mock.post(
         API_BASE_URL + f"/users/user_id/devices/{sensor_id}/query",
         json={"data": [{"today": [{"value": 12.5}]}]},
@@ -322,6 +326,55 @@ def test_usage_summary_handles_empty_and_multiple_samples(requests_mock, monkeyp
     assert queries[1]["since_datetime"] == "2027-01-01 00:00:00"
     assert queries[2]["since_datetime"] == "2026-12-28 00:00:00"
     assert queries[3]["since_datetime"] == "2027-01-01 00:00:00"
+
+
+@pytest.mark.parametrize(
+    ("instant", "unavailable"),
+    [
+        (
+            datetime(2026, 11, 1, 9, 2, tzinfo=timezone.utc),
+            {"current_interval", "last_60_min"},
+        ),
+        (datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc), {"last_60_min"}),
+        (
+            datetime(2026, 12, 7, 8, 0, 15, tzinfo=timezone.utc),
+            {"today", "week_to_date"},
+        ),
+    ],
+)
+def test_summary_omits_empty_or_reversed_windows(
+    requests_mock, monkeypatch, instant, unavailable
+):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    def respond(request, context):
+        queries = request.json()["queries"]
+        assert all(q["since_datetime"] < q["until_datetime"] for q in queries)
+        assert {q["request_id"] for q in queries} == set(
+            UsageSummary.defaults
+        ) - unavailable
+        return {"data": [{q["request_id"]: [{"value": 2}] for q in queries}]}
+
+    monkeypatch.setattr("pyflumeng.client.datetime", FixedDatetime)
+    requests_mock.post(
+        API_BASE_URL + "/users/user_id/devices/device/query", json=respond
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    summary = client.get_usage_summary("device", "America/Los_Angeles")
+    assert summary.to_dict() == {
+        key: None if key in unavailable else 2 for key in UsageSummary.defaults
+    }
+
+
+@pytest.mark.parametrize("seconds", [-60, 0, 30, 90])
+def test_summary_requires_whole_minutes(requests_mock, seconds):
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    with pytest.raises(ValueError, match="scan_interval"):
+        client.get_usage_summary("device", scan_interval=timedelta(seconds=seconds))
+    assert requests_mock.call_count == 0
 
 
 def test_all_active_leaks_are_returned(requests_mock):

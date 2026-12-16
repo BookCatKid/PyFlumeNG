@@ -113,6 +113,19 @@ class FlumeModel(MutableMapping[str, Any]):
         else:
             setattr(self, key, value)
 
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        """Return the stored value after any nested model conversion."""
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def __copy__(self: ModelT) -> ModelT:
+        clone = type(self).__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        clone._present_fields = self._present_fields.copy()
+        clone._extra_fields = self._extra_fields.copy()
+        return clone
+
     def __delitem__(self, key: str) -> None:
         if key not in self._present_fields:
             raise KeyError(key)

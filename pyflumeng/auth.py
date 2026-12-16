@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 import jwt  # install pyjwt
-from requests import Response, Session
+from requests import RequestException, Response, Session
 
 from .constants import (  # noqa: WPS300
     DEFAULT_TIMEOUT,
@@ -422,6 +422,7 @@ class PortalAuth:  # noqa: WPS214
                     }
                 )
             )
+            self._notify_token_change()
 
     def refresh_token(self) -> None:
         """Refresh the portal token using its form-encoded refresh flow."""
@@ -432,21 +433,25 @@ class PortalAuth:  # noqa: WPS214
             if not self._token.get("refresh_token"):
                 self.retrieve_token()
                 return
-            response = self._http_session.post(
-                PORTAL_OAUTH_TOKEN_URL,
-                data=(
-                    "grant_type=refresh_token&client_id={0}&refresh_token={1}".format(
-                        PORTAL_CLIENT_ID,
-                        self._token["refresh_token"],
-                    )
-                ),
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=self._timeout,
-            )
-            _check_auth_response(response, "Can't refresh portal token")
-            token = _response_token(response)
-            token.setdefault("refresh_token", self._token["refresh_token"])
-            self._accept_token(token)
+            self._rotate_token(self._token["refresh_token"])
+            self._notify_token_change()
+
+    def _rotate_token(self, refresh_token: str) -> None:
+        """Queue the new credentials until the caller persists or revokes them."""
+        response = self._http_session.post(
+            PORTAL_OAUTH_TOKEN_URL,
+            data=(
+                "grant_type=refresh_token&client_id={0}&refresh_token={1}".format(
+                    PORTAL_CLIENT_ID, refresh_token
+                )
+            ),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            timeout=self._timeout,
+        )
+        _check_auth_response(response, "Can't refresh portal token")
+        token = _response_token(response)
+        token.setdefault("refresh_token", refresh_token)
+        self._accept_token(token)
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -463,7 +468,6 @@ class PortalAuth:  # noqa: WPS214
         self._load_token(token)
         if self._token != previous and self._on_token_change is not None:
             self._pending_token_change = token.copy()
-        self._notify_token_change()
 
     def _notify_token_change(self) -> None:
         pending = self._pending_token_change
@@ -477,15 +481,23 @@ class PortalAuth:  # noqa: WPS214
         with self._refresh_lock:
             refresh_token = self._token.get("refresh_token") if self._token else None
             if refresh_token:
-                self._verify_token()
-                refresh_token = cast(FlumeToken, self._token)["refresh_token"]
-                response = self._http_session.post(
-                    PORTAL_API_URL + "/oauth/logout",
-                    json={"refresh_token": refresh_token},
-                    headers=self.authorization_header,
-                    timeout=self._timeout,
-                )
-                _check_auth_response(response, "Can't log out of portal")
+                rotated = self._needs_refresh()
+                if rotated:
+                    self._rotate_token(refresh_token)
+                    refresh_token = cast(FlumeToken, self._token)["refresh_token"]
+                try:
+                    response = self._http_session.post(
+                        PORTAL_API_URL + "/oauth/logout",
+                        json={"refresh_token": refresh_token},
+                        headers=self.authorization_header,
+                        timeout=self._timeout,
+                    )
+                    _check_auth_response(response, "Can't log out of portal")
+                except (RequestException, FlumeResponseError):
+                    # A failed revocation leaves the rotated credentials in use.
+                    if rotated:
+                        self._notify_token_change()
+                    raise
                 try:
                     result = response.json()
                 except ValueError:
@@ -523,11 +535,14 @@ class PortalAuth:  # noqa: WPS214
 
     def _verify_token(self) -> None:
         """Refresh five minutes before expiry, matching the customer portal."""
+        if self._needs_refresh():
+            self.refresh_token()
+
+    def _needs_refresh(self) -> bool:
         if self._decoded_token is None:
             raise FlumeResponseError("Flume portal session is not authenticated.")
         token_expiration = datetime.fromtimestamp(
             self._decoded_token["exp"], tz=timezone.utc
         )
         time_difference = datetime.now(timezone.utc) + timedelta(minutes=5)
-        if token_expiration <= time_difference:
-            self.refresh_token()
+        return token_expiration <= time_difference
