@@ -12,7 +12,7 @@ class FlumeError(Exception):
 
 
 class FlumeResponseError(FlumeError):
-    """Raised for errors in the Flume response (legacy API)."""
+    """Raised when Flume returns invalid or unsuccessful response data."""
 
 
 class FlumeAuthError(FlumeResponseError):

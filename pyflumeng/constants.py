@@ -8,7 +8,7 @@ CONST_OPERATION = "SUM"
 CONST_UNIT_OF_MEASUREMENT = "GALLONS"
 
 # Base URL
-API_BASE_URL = "https://api.flumetech.com"
+API_BASE_URL = "https://api.flumewater.com"
 
 # Endpoints
 URL_OAUTH_TOKEN = f"{API_BASE_URL}/oauth/token"
@@ -23,7 +23,7 @@ API_USAGE_RULES_URL = (
 API_USAGE_RULE_URL = f"{API_BASE_URL}/users/{{user_id}}/devices/{{device_id}}/rules/usage-alerts/{{rule_id}}"
 
 # Portal API (same backend, portal OAuth client + login flow)
-PORTAL_API_URL = "https://api.flumewater.com"
+PORTAL_API_URL = API_BASE_URL
 PORTAL_OAUTH_AUTHORIZE_URL = f"{PORTAL_API_URL}/oauth/authorize"
 PORTAL_OAUTH_TOKEN_URL = f"{PORTAL_API_URL}/oauth/token"
 PORTAL_CLIENT_ID = "customer-portal"

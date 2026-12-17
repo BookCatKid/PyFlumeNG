@@ -5,17 +5,15 @@ fields over time, so known fields get typed/defaulted while every unrecognised
 field is retained in the model and included by :meth:`to_dict`.
 """
 
+from collections.abc import MutableMapping
 from copy import deepcopy
 from datetime import datetime
 from math import floor
 from typing import (
     Any,
-    Callable,
     ClassVar,
     Dict,
     Generic,
-    ItemsView,
-    KeysView,
     List,
     Mapping,
     Optional,
@@ -36,15 +34,15 @@ from .types import JSONDict, JSONValue, ResourceId
 
 ModelT = TypeVar("ModelT", bound="FlumeModel")
 ResponseT = TypeVar("ResponseT")
-ModelFactory = Callable[[Mapping[str, Any]], "FlumeModel"]
 
 
-class FlumeModel:
+class FlumeModel(MutableMapping[str, Any]):
     """Open resource model compatible with both attributes and mappings."""
 
     defaults: ClassVar[Dict[str, Any]] = {}
-    nested: ClassVar[Dict[str, ModelFactory]] = {}
+    nested: ClassVar[Dict[str, Type["FlumeModel"]]] = {}
     _present_fields: Set[str]
+    _extra_fields: Dict[str, Any]
 
     def __init__(
         self,
@@ -54,53 +52,116 @@ class FlumeModel:
         source = dict(value or {})
         source.update(fields)
         object.__setattr__(self, "_present_fields", set(source))
+        object.__setattr__(self, "_extra_fields", {})
         for key, default in self.defaults.items():
             object.__setattr__(self, key, deepcopy(default))
         for key, item in source.items():
-            setattr(self, key, item)
+            self[key] = item
 
     def __setattr__(self, key: str, value: Any) -> None:
         model = type(self).nested.get(key)
         if model is not None and value is not None:
             if isinstance(value, list):
                 value = [
-                    model(item) if isinstance(item, Mapping) else item for item in value
+                    (
+                        model(item)
+                        if isinstance(item, Mapping) and not isinstance(item, model)
+                        else item
+                    )
+                    for item in value
                 ]
-            elif isinstance(value, Mapping):
+            elif isinstance(value, Mapping) and not isinstance(value, model):
                 value = model(value)
-        object.__setattr__(self, key, value)
+        if not key.startswith("_") and hasattr(type(self), key):
+            descriptor = getattr(type(self), key)
+            if isinstance(descriptor, property) and descriptor.fset is not None:
+                object.__setattr__(self, key, value)
+                return
+            self._extra_fields[key] = value
+        else:
+            object.__setattr__(self, key, value)
         if key.startswith("_"):
             return
         present_fields = self.__dict__.get("_present_fields")
         if present_fields is not None:
             present_fields.add(key)
 
+    def _is_present(self, key: str) -> bool:
+        # In-place edits to omitted mutable defaults bypass __setattr__.
+        if key in self._present_fields:
+            return True
+        default = type(self).defaults.get(key)
+        return (
+            isinstance(default, (list, dict))
+            and self.__dict__.get(key, default) != default
+        )
+
+    def __delattr__(self, key: str) -> None:
+        if (
+            not key.startswith("_")
+            and self._is_present(key)
+            and key not in self._extra_fields
+        ):
+            del self[key]
+        else:
+            object.__delattr__(self, key)
+
     def __getitem__(self, key: str) -> Any:
-        return getattr(self, key)
+        if not self._is_present(key):
+            raise KeyError(key)
+        return (
+            self._extra_fields[key] if key in self._extra_fields else self.__dict__[key]
+        )
 
     def __setitem__(self, key: str, value: Any) -> None:
-        setattr(self, key, value)
+        if key.startswith("_") or hasattr(type(self), key):
+            self._extra_fields[key] = value
+            self._present_fields.add(key)
+        else:
+            setattr(self, key, value)
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return getattr(self, key, default)
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        """Return the stored value after any nested model conversion."""
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def __copy__(self: ModelT) -> ModelT:
+        clone = type(self).__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        clone._present_fields = self._present_fields.copy()
+        clone._extra_fields = self._extra_fields.copy()
+        return clone
+
+    def __delitem__(self, key: str) -> None:
+        if not self._is_present(key):
+            raise KeyError(key)
+        self._present_fields.discard(key)
+        if key in self._extra_fields:
+            del self._extra_fields[key]
+        elif key in type(self).defaults:
+            object.__setattr__(self, key, deepcopy(type(self).defaults[key]))
+        else:
+            object.__delattr__(self, key)
+
+    def __iter__(self):
+        return (
+            key for key in (self.__dict__ | self._extra_fields) if self._is_present(key)
+        )
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, FlumeModel):
             return self.to_dict() == other.to_dict()
+        if isinstance(other, Mapping):
+            return self.to_dict() == dict(other)
         return NotImplemented
-
-    def keys(self) -> KeysView[str]:
-        return self.to_dict().keys()
-
-    def items(self) -> ItemsView[str, JSONValue]:
-        return self.to_dict().items()
 
     def to_dict(self) -> JSONDict:
         result: Dict[str, Any] = {}
-        present_fields = self._present_fields
-        for key, value in self.__dict__.items():
-            if key.startswith("_") or key not in present_fields:
-                continue
+        for key, value in self.items():
             if isinstance(value, FlumeModel):
                 value = value.to_dict()
             elif isinstance(value, list):
@@ -110,12 +171,6 @@ class FlumeModel:
                 ]
             result[key] = deepcopy(value)
         return cast(JSONDict, result)
-
-    def update(self: ModelT, values: Mapping[str, Any]) -> ModelT:
-        """Update model fields from a mapping and return the model."""
-        for key, value in values.items():
-            setattr(self, key, value)
-        return self
 
     def __repr__(self) -> str:
         return "{0}({1!r})".format(type(self).__name__, self.to_dict())
@@ -580,7 +635,7 @@ class NotificationUsageDetail(FlumeModel):
     units: str
     duration_minutes: Optional[float]
     average_gpm: Optional[float]
-    values: List[float]
+    samples: List[float]
 
     defaults = {
         "notification_id": None,
@@ -593,12 +648,34 @@ class NotificationUsageDetail(FlumeModel):
         "units": "GALLONS",
         "duration_minutes": None,
         "average_gpm": None,
-        "values": [],
+        "samples": [],
     }
 
 
 class QueryResult(FlumeModel):
     """Query result whose keys are the caller-supplied request IDs."""
+
+
+class UsageSummary(FlumeModel):
+    """Water-usage totals in gallons for seven common time windows."""
+
+    current_interval: Optional[float]
+    today: Optional[float]
+    week_to_date: Optional[float]
+    month_to_date: Optional[float]
+    last_60_min: Optional[float]
+    last_24_hrs: Optional[float]
+    last_30_days: Optional[float]
+
+    defaults = {
+        "current_interval": None,
+        "today": None,
+        "week_to_date": None,
+        "month_to_date": None,
+        "last_60_min": None,
+        "last_24_hrs": None,
+        "last_30_days": None,
+    }
 
 
 class UsageSample(FlumeModel):
@@ -1208,5 +1285,5 @@ def modelize(value: Any, model: Optional[Type[ModelT]]) -> Any:
     if isinstance(value, list):
         return [model(item) if not isinstance(item, model) else item for item in value]
     if isinstance(value, Mapping):
-        return model(value)
+        return value if isinstance(value, model) else model(value)
     return value

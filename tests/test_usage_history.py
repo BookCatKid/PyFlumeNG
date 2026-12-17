@@ -2,7 +2,7 @@
 
 import pytest
 
-from pyflumeng import FlumeAuth, FlumeClient, FlumePortalAuth, UsageSample
+from pyflumeng import FlumeClient, PersonalAuth, PortalAuth, UsageSample
 from pyflumeng.constants import API_BASE_URL, PORTAL_API_URL
 
 from .constants import CONST_FLUME_TOKEN
@@ -11,9 +11,9 @@ from .constants import CONST_FLUME_TOKEN
 @pytest.mark.parametrize("portal", [False, True])
 def test_usage_history_groups_samples_and_appliance_types(requests_mock, portal):
     auth = (
-        FlumePortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
+        PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
         if portal
-        else FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+        else PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     )
     url = f"{PORTAL_API_URL if portal else API_BASE_URL}/users/user_id/devices/meter/query"
     requests_mock.post(
@@ -66,7 +66,7 @@ def test_usage_history_groups_samples_and_appliance_types(requests_mock, portal)
 
 
 def test_usage_history_supports_aggregate_and_empty_results(requests_mock):
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/user_id/devices/meter/query"
     requests_mock.post(
         url,
@@ -88,7 +88,7 @@ def test_usage_history_supports_aggregate_and_empty_results(requests_mock):
 
 
 def test_usage_history_normalizes_single_appliance_and_query_options(requests_mock):
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/user_id/devices/meter/query"
     requests_mock.post(
         url, json={"data": [{"usage_history": [{"types": {"IRRIGATION": 2.5}}]}]}
@@ -124,7 +124,7 @@ def test_usage_history_normalizes_single_appliance_and_query_options(requests_mo
 def test_usage_history_orders_samples_when_api_ignores_sort(
     requests_mock, direction, expected
 ):
-    auth = FlumeAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
     url = f"{API_BASE_URL}/users/user_id/devices/meter/query"
     requests_mock.post(
         url,
