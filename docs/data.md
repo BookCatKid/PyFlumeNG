@@ -44,8 +44,9 @@ totals can include usage from before the requested start time.
 
 A field is `None` if Flume returns zero or multiple samples. The client also
 returns `None` for a window whose local end time equals or precedes its start.
-This can happen at midnight or when clocks go back. The other totals remain
-available in the same request.
+This can happen at midnight or when clocks go back. Multiple totals can be
+`None` at once. For example, when clocks go back, both `current_interval` and
+`last_60_min` can be unavailable. The client still requests all valid windows.
 
 When you omit `device_tz`, the client looks up the timezone in the device list,
 including shared sensors. For repeated polling, pass the sensor's `location.tz`

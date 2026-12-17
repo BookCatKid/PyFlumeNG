@@ -325,6 +325,34 @@ def test_failed_revocation_persists_logout_rotation(requests_mock):
     assert saved == [rotated]
 
 
+def test_failed_logout_retries_pending_persistence_without_rotating(requests_mock):
+    """Retry saving the same token when storage recovers but revocation still fails."""
+    attempts = []
+    rotated = dict(CONST_FLUME_TOKEN, refresh_token="rotated")
+
+    def persist(token):
+        attempts.append(token)
+        if len(attempts) == 1:
+            raise OSError("storage failure")
+
+    auth = PortalAuth(
+        "user", "password", flume_token=CONST_FLUME_TOKEN, on_token_change=persist
+    )
+    auth._decoded_token["exp"] = 0
+    refresh = requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [rotated]})
+    revoke = requests_mock.post(PORTAL_API_URL + "/oauth/logout", status_code=500)
+
+    with pytest.raises(OSError, match="storage failure"):
+        auth.logout()
+    with pytest.raises(FlumeResponseError):
+        auth.logout()
+
+    assert refresh.call_count == 1
+    assert revoke.call_count == 2
+    assert attempts == [rotated, rotated]
+    assert auth._pending_token_change is None
+
+
 def test_portal_refresh_without_new_refresh_token_keeps_previous(requests_mock):
     """OAuth refresh responses may omit the unchanged refresh token."""
     auth = PortalAuth("user", "password", flume_token=CONST_FLUME_TOKEN)
@@ -445,14 +473,15 @@ def test_portal_logout_discards_failed_token_persistence(requests_mock):
         auth.refresh_token()
     assert changed == [rotated]
 
-    with pytest.raises(FlumeResponseError):
+    with pytest.raises(OSError, match="storage failure"):
         auth.logout()
+    assert changed == [rotated, rotated]
     assert auth._pending_token_change == rotated
     assert auth.logout() == {"success": True}
     assert auth.token is None
     with pytest.raises(FlumeResponseError, match="not authenticated"):
         auth.ensure_valid()
-    assert changed == [rotated]
+    assert changed == [rotated, rotated]
     assert auth._pending_token_change is None
 
 

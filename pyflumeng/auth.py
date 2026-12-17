@@ -481,8 +481,7 @@ class PortalAuth:  # noqa: WPS214
         with self._refresh_lock:
             refresh_token = self._token.get("refresh_token") if self._token else None
             if refresh_token:
-                rotated = self._needs_refresh()
-                if rotated:
+                if self._needs_refresh():
                     self._rotate_token(refresh_token)
                     refresh_token = cast(FlumeToken, self._token)["refresh_token"]
                 try:
@@ -494,9 +493,8 @@ class PortalAuth:  # noqa: WPS214
                     )
                     _check_auth_response(response, "Can't log out of portal")
                 except (RequestException, FlumeResponseError):
-                    # A failed revocation leaves the rotated credentials in use.
-                    if rotated:
-                        self._notify_token_change()
+                    # A previous attempt may still have a token waiting to be saved.
+                    self._notify_token_change()
                     raise
                 try:
                     result = response.json()
