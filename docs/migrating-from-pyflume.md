@@ -13,6 +13,7 @@ Treat 1.0.1 as the starting point for the supported 1.x API. Keep your existing 
 | `client.portal_query(...)` / `client.raw(...)` | `client.query(...)` / `client.request(...)` |
 | `client.list_leaks(device_id)` for a single status | `client.get_leak(device_id)`. The list method now returns a list |
 | `client.list_notifications()` without a read filter | Pass `read=None` to keep both read and unread records |
+| `NotificationPreference.CONNECTION` | `NotificationPreference.HEARTBEAT` keeps the value `8`. Existing numeric bitmasks need no changes. |
 | `client.get_meter_accuracy(...)` / `client.get_contact_info()` | `client.list_meter_accuracy(...)` / `client.list_contacts()` |
 | `client.build_budget_payload(...)` and similar builders | Import the builder directly from `pyflumeng` |
 | `detail.values` on a notification usage detail | `detail.samples` |
