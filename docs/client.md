@@ -115,8 +115,9 @@ for category in breakdown.categories:
 ```
 
 The client queries total water use for the requested window with
-`bucket="MIN"` and `operation="SUM"`. This keeps the denominator aligned with
-the window even when it starts or ends partway through an hour or day.
+`bucket="MIN"` and `operation="SUM"`. For windows longer than a day, the client groups
+minutes to stay within Flume’s 1,440-point limit. The same grouping applies
+to long `scan_interval` values in `get_usage_summary()`.
 
 In `get_usage_breakdown()`, both `OUTDOOR` and `IRRIGATION` select the combined
 Outdoor category. Use `list_spans()` to request the raw classifications separately.

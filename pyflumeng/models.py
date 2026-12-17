@@ -86,10 +86,20 @@ class FlumeModel(MutableMapping[str, Any]):
         if present_fields is not None:
             present_fields.add(key)
 
+    def _is_present(self, key: str) -> bool:
+        # In-place edits to omitted mutable defaults bypass __setattr__.
+        if key in self._present_fields:
+            return True
+        default = type(self).defaults.get(key)
+        return (
+            isinstance(default, (list, dict))
+            and self.__dict__.get(key, default) != default
+        )
+
     def __delattr__(self, key: str) -> None:
         if (
             not key.startswith("_")
-            and key in self._present_fields
+            and self._is_present(key)
             and key not in self._extra_fields
         ):
             del self[key]
@@ -97,7 +107,7 @@ class FlumeModel(MutableMapping[str, Any]):
             object.__delattr__(self, key)
 
     def __getitem__(self, key: str) -> Any:
-        if key not in self._present_fields:
+        if not self._is_present(key):
             raise KeyError(key)
         return (
             self._extra_fields[key] if key in self._extra_fields else self.__dict__[key]
@@ -124,9 +134,9 @@ class FlumeModel(MutableMapping[str, Any]):
         return clone
 
     def __delitem__(self, key: str) -> None:
-        if key not in self._present_fields:
+        if not self._is_present(key):
             raise KeyError(key)
-        self._present_fields.remove(key)
+        self._present_fields.discard(key)
         if key in self._extra_fields:
             del self._extra_fields[key]
         elif key in type(self).defaults:
@@ -136,13 +146,11 @@ class FlumeModel(MutableMapping[str, Any]):
 
     def __iter__(self):
         return (
-            key
-            for key in (self.__dict__ | self._extra_fields)
-            if key in self._present_fields
+            key for key in (self.__dict__ | self._extra_fields) if self._is_present(key)
         )
 
     def __len__(self) -> int:
-        return len(self._present_fields)
+        return sum(1 for _ in self)
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, FlumeModel):
@@ -153,10 +161,7 @@ class FlumeModel(MutableMapping[str, Any]):
 
     def to_dict(self) -> JSONDict:
         result: Dict[str, Any] = {}
-        present_fields = self._present_fields
-        for key, value in (self.__dict__ | self._extra_fields).items():
-            if key not in present_fields:
-                continue
+        for key, value in self.items():
             if isinstance(value, FlumeModel):
                 value = value.to_dict()
             elif isinstance(value, list):

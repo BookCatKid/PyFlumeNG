@@ -369,6 +369,27 @@ def test_summary_omits_empty_or_reversed_windows(
     }
 
 
+@pytest.mark.parametrize(
+    "minutes, expected", [(1440, 1), (1441, 2), (2880, 2), (43200, 30)]
+)
+def test_summary_groups_long_minute_windows(requests_mock, minutes, expected):
+    requests_mock.post(
+        API_BASE_URL + "/users/user_id/devices/device/query",
+        json={"data": [{"current_interval": [{"value": 12.5}]}]},
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    summary = client.get_usage_summary(
+        "device", "UTC", scan_interval=timedelta(minutes=minutes)
+    )
+    assert summary.current_interval == 12.5
+    queries = {q["request_id"]: q for q in requests_mock.last_request.json()["queries"]}
+    current = queries.pop("current_interval")
+    assert current["bucket"] == "MIN"
+    assert current["operation"] == "SUM"
+    assert current.get("group_multiplier", 1) == expected
+    assert all("group_multiplier" not in q for q in queries.values())
+
+
 @pytest.mark.parametrize("seconds", [-60, 0, 30, 90])
 def test_summary_requires_whole_minutes(requests_mock, seconds):
     client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))

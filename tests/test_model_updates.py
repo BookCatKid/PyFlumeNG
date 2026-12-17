@@ -177,3 +177,24 @@ def test_shallow_copy_tracks_fields_independently():
         "active": True,
         "schedules": [{"schedule_id": 42}],
     }
+
+
+def test_in_place_edits_to_omitted_lists_are_serialized():
+    rule = UsageAlertRule({"id": 1})
+    assert rule.to_dict() == {"id": 1}
+    rule.schedules.append(UsageAlertSchedule({"schedule_id": 42}))
+    assert rule.to_dict() == {"id": 1, "schedules": [{"schedule_id": 42}]}
+    assert rule["schedules"] is rule.schedules
+    assert len(rule) == len(dict(rule)) == 2
+    assert not UsageAlertRule().schedules
+    del rule["schedules"]
+    assert rule.schedules == []
+    assert rule.to_dict() == {"id": 1}
+
+
+def test_empty_lists_preserve_original_presence():
+    for payload in ({}, {"schedules": []}):
+        rule = UsageAlertRule(payload)
+        rule.schedules.append(UsageAlertSchedule({"schedule_id": 42}))
+        rule.schedules.clear()
+        assert rule.to_dict() == payload

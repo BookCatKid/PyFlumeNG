@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
+from math import ceil
 from typing import (
     Any,
     Dict,
@@ -86,6 +87,13 @@ from .semantics import (
 from .types import JSONDict, JSONValue, RequestParams, ResourceId
 
 ModelT = TypeVar("ModelT", bound=FlumeModel)
+
+
+def _minute_grouping(start: str, end: str) -> JSONDict:
+    """Keep minute SUM queries within Flume's 1,440-point limit."""
+    span = datetime.fromisoformat(end) - datetime.fromisoformat(start)
+    multiplier = ceil(span / timedelta(days=1))
+    return {"group_multiplier": multiplier} if multiplier > 1 else {}
 
 
 def _origin(url: str) -> Tuple[str, Optional[str], Optional[int]]:
@@ -569,6 +577,8 @@ class FlumeClient:
                 "until_datetime": until,
                 "units": "GALLONS",
             }
+            if bucket == "MIN":
+                query.update(_minute_grouping(start, until))
             if bucket != "MON":
                 query["operation"] = "SUM"
             queries.append(query)
@@ -1619,6 +1629,7 @@ class FlumeClient:
                 "queries": [
                     {
                         "request_id": request_id,
+                        **_minute_grouping(since_datetime, until_datetime),
                         "bucket": "MIN",
                         "since_datetime": since_datetime,
                         "until_datetime": until_datetime,

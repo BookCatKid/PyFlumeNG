@@ -609,6 +609,7 @@ def test_usage_breakdown_matches_live_portal_rollup_and_total_query(requests_moc
             {
                 "request_id": "usage_breakdown_total",
                 "bucket": "MIN",
+                "group_multiplier": 6,
                 "since_datetime": "2026-09-01 00:00:00",
                 "until_datetime": "2026-09-06 23:59:59",
                 "operation": "SUM",
