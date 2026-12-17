@@ -5,7 +5,7 @@
 | | PersonalAuth | PortalAuth |
 | --- | --- | --- |
 | Credentials | Email, password, API client ID and secret | Email and password |
-| API host | `api.flumetech.com` | `api.flumewater.com` |
+| API host | `api.flumewater.com` | `api.flumewater.com` |
 | Refresh window | Two minutes before expiry | Five minutes before expiry |
 | User-scoped reads | Yes | Yes |
 | Portal-only writes | No | Yes |
@@ -57,6 +57,8 @@ auth = PersonalAuth(
 ```
 
 If `PortalAuth.logout()` needs a fresh token to revoke the session, it calls `on_token_change` for that token only if revocation fails. After successful logout, remove the persisted credentials.
+
+The [Personal API](https://flumetech.readme.io/docs/rate-limiting) allows 120 requests per hour. Each page and each additional batch counts as a request.
 
 Personal API tokens have narrower scopes. Known portal-only mutations raise `FlumeCapabilityError` before sending a request when given `PersonalAuth`. Temporary service errors and invalid server token responses raise `FlumeResponseError` rather than being mislabeled as invalid credentials.
 

@@ -9,7 +9,7 @@ See [Upgrading from PyFlumeNG 1.0.0](docs/migrating-from-pyflume.md#upgrading-fr
 - Use the canonical `PersonalAuth`, `PortalAuth`, and `FlumeClient` APIs. Remove redundant Portal-prefixed aliases and legacy device, leak, notification, and usage-alert helper classes.
 - Replace `FlumeData` with `get_usage_summary()` for common totals, `get_usage_history()` for samples, or `query()` for custom requests.
 - Make collection return types consistent (`list_leaks()` returns a list), provide proper mutable mapping models, and expose `FlumeResponseError` at package root.
-- Add typed `get_usage_summary()` for the seven common water-usage totals and preserve PyFlume's unread, ascending notification and usage-alert defaults.
+- Add typed `get_usage_summary()` for the seven common water-usage totals and preserve PyFlume's unread, ascending notification default.
 - Classify malformed OAuth responses consistently and support `on_token_change` for both authentication methods.
 - Consolidate duplicate payload-builder and resource method names, while retaining the implemented endpoint coverage.
 

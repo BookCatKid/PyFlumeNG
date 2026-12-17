@@ -62,9 +62,9 @@ def test_retry_after_clears_on_subsequent_response():
     "external_url",
     (
         "https://external.invalid.example/records?offset=2",
-        "http://api.flumetech.com/records?offset=2",
-        "https://api.flumetech.com:8443/records?offset=2",
-        "https://api.flumetech.com.external.invalid/records?offset=2",
+        "http://api.flumewater.com/records?offset=2",
+        "https://api.flumewater.com:8443/records?offset=2",
+        "https://api.flumewater.com.external.invalid/records?offset=2",
     ),
 )
 def test_pagination_does_not_send_bearer_tokens_to_other_origins(

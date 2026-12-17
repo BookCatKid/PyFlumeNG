@@ -23,6 +23,10 @@ for sample in samples:
 
 Use the ID of a water sensor shown by `client.list_devices()`. Dates use the device's local time, formatted as `YYYY-MM-DD HH:MM:SS`. Buckets include `MIN`, `HR`, `DAY`, `MON`, and `YR`. You can also set `group_multiplier`, `operation` (such as `SUM` or `AVG`), `sort_direction`, and appliance `types`.
 
+Flume interprets the start as inclusive and the end as exclusive. Pass `None` for `until_datetime` to use the server's current time. The [water data guide](https://flumetech.readme.io/docs/querying-samples) specifies at most one year per query and a maximum group multiplier of 100. For raw minute history, choose a grouping that returns at most 1,440 points.
+
+The [appliance query](https://flumetech.readme.io/docs/querying-by-appliance) already includes irrigation in `OUTDOOR`. Do not add those values together. The portal breakdown helper works with separately classified spans.
+
 ## Common usage totals
 
 Use `get_usage_summary()` for the seven common gallon totals from PyFlume's `FlumeData`, without manually calculating time windows. With the same `client` and sensor ID:

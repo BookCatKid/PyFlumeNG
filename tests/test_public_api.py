@@ -148,33 +148,89 @@ def test_devices_include_user_and_location_unless_disabled(requests_mock):
     assert params["location"] == ["false"]
 
 
-@pytest.mark.parametrize(
-    ("method", "resource"),
-    [
-        ("list_notifications", "notifications"),
-        ("list_usage_alerts", "usage-alerts"),
-    ],
-)
-def test_legacy_notification_and_usage_filters_remain_available(
-    requests_mock, method, resource
-):
-    """List methods retain PyFlume's defaults and support explicit filters."""
-    url = API_BASE_URL + "/users/user_id/" + resource
-    requests_mock.get(url, json={"data": [{"id": 7}]})
-    auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
-    list_records = getattr(FlumeClient(auth), method)
+def test_personal_location_and_device_options(requests_mock):
+    url = "https://api.flumewater.com/users/user_id"
+    requests_mock.get(url + "/devices/sensor", json={"data": [{"id": "sensor"}]})
+    requests_mock.patch(url + "/locations/home", json={"data": []})
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    client.get_device("sensor", user=True, location=False)
+    assert parse_qs(urlsplit(requests_mock.last_request.url).query) == {
+        "user": ["true"],
+        "location": ["false"],
+    }
+    client.update_location("home", {"away_mode": False})
+    assert requests_mock.last_request.json() == {"away_mode": False}
+    assert pyflumeng.NotificationPreference.HEARTBEAT == 8
 
-    assert [record.id for record in list_records()] == [7]
-    params = parse_qs(urlsplit(requests_mock.last_request.url).query)
-    assert params["read"] == ["false"]
-    assert params["sort_direction"] == ["ASC"]
 
-    assert [record.id for record in list_records(read=True, sort_direction="DESC")] == [
-        7
-    ]
+def test_personal_notification_and_usage_filters(requests_mock):
+    url = API_BASE_URL + "/users/user_id/"
+    for resource in ("notifications", "usage-alerts"):
+        requests_mock.get(url + resource, json={"data": [{"id": 7}]})
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    client.list_notifications()
+    assert requests_mock.last_request.qs["read"] == ["false"]
+    client.list_notifications(read=True)
+    assert requests_mock.last_request.qs["read"] == ["true"]
+    client.list_notifications(read=None)
+    assert "read" not in requests_mock.last_request.qs
+    client.list_usage_alerts(flume_leak=True, sort_direction="DESC")
     params = parse_qs(urlsplit(requests_mock.last_request.url).query)
-    assert params["read"] == ["true"]
+    assert params["flume_leak"] == ["true"]
     assert params["sort_direction"] == ["DESC"]
+    assert "read" not in params
+
+
+def test_long_sums_split_without_losing_or_double_counting_data(requests_mock):
+    url = API_BASE_URL + "/users/user_id/devices/device"
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    requests_mock.get(url + "/spans", json={"data": []})
+
+    def respond(request, context):
+        queries = request.json()["queries"]
+        parts = [
+            q
+            for q in queries
+            if q["request_id"].startswith(("current_interval", "usage_breakdown_total"))
+        ]
+        assert [q.get("group_multiplier", 1) for q in parts] == [100, 100, 1]
+        assert all(
+            a["until_datetime"] == b["since_datetime"] for a, b in zip(parts, parts[1:])
+        )
+        return {
+            "data": [{q["request_id"]: [{"value": i}] for i, q in enumerate(parts, 1)}]
+        }
+
+    requests_mock.post(url + "/query", json=respond)
+    assert (
+        client.get_usage_summary(
+            "device", "UTC", scan_interval=timedelta(days=201)
+        ).current_interval
+        == 6
+    )
+    assert (
+        client.get_usage_breakdown(
+            "device", "2026-01-01 00:00:00", "2026-07-21 00:00:00"
+        ).total_usage
+        == 6
+    )
+    requests_mock.post(
+        url + "/query", json={"data": [{"current_interval": [{"value": 8}]}]}
+    )
+    assert (
+        client.get_usage_summary(
+            "device", "UTC", scan_interval=timedelta(days=201)
+        ).current_interval
+        is None
+    )
+
+
+def test_open_ended_history_uses_server_time(requests_mock):
+    url = API_BASE_URL + "/users/user_id/devices/device/query"
+    requests_mock.post(url, json={"data": []})
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    client.get_usage_history("device", "2026-01-01 00:00:00", None, "DAY")
+    assert "until_datetime" not in requests_mock.last_request.json()["queries"][0]
 
 
 @pytest.mark.parametrize("portal", [False, True])
@@ -406,7 +462,7 @@ def test_all_active_leaks_are_returned(requests_mock):
     auth = PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN)
     assert [leak.id for leak in FlumeClient(auth).list_leaks("device")] == [1, 2]
     params = parse_qs(urlsplit(requests_mock.last_request.url).query)
-    assert params["read"] == ["false"]
+    assert "read" not in params
     assert params["sort_direction"] == ["ASC"]
 
 

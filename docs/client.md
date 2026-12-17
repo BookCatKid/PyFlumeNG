@@ -29,6 +29,25 @@ and the portal surface. You could replace it with `PersonalAuth` for ordinary
 reads such as `list_devices()`, `list_notifications()`, `get_current_flow()`,
 and queries.
 
+## Personal API coverage
+
+The [official reference](https://flumetech.readme.io/reference/introduction) documents the following operations. Other methods, including active leak status, span classification and rule edits, use additional routes observed in the customer portal. Their availability depends on the account and token.
+
+| Flume operation | SDK method |
+| --- | --- |
+| Password grant and access token refresh | `PersonalAuth(...)`, `refresh_token()` |
+| User | `get_user()` |
+| Devices | `list_devices()`, `get_device()` |
+| Water data and current flow | `query()`, `get_usage_history()`, `get_current_flow()` |
+| Locations | `list_locations()`, `get_location()`, `update_location()` |
+| Device budgets | `list_budgets()` |
+| Subscriptions | `list_subscriptions()`, `get_subscription()` |
+| Notifications and usage alerts | `list_notifications()`, `list_usage_alerts()` |
+| Event rules and usage alert rules | `list_event_rules()`, `list_usage_alert_rules()`, `get_usage_alert_rule()` |
+| Flume support contacts | `list_contacts()` |
+
+The [Personal API location update](https://flumetech.readme.io/reference/update-a-user-location) accepts `client.update_location(location_id, {"away_mode": True})` to enable Away Mode and `False` to disable it. Other location edits require portal authentication in this SDK.
+
 ## User-scoped reads with either token
 
 Use `list_devices()`, `list_notifications()`, `get_leak()`, `get_current_flow()`, and `query()` regardless of authentication mode. `get_leak(device_id)` returns the device's current leak status; use `list_leaks()` to retrieve the status records as a list.
@@ -116,7 +135,7 @@ for category in breakdown.categories:
 
 The client queries total water use for the requested window with
 `bucket="MIN"` and `operation="SUM"`. For windows longer than a day, the client groups
-minutes to stay within Flume’s 1,440-point limit. The same grouping applies
+minutes to stay within Flume’s 1,440-point limit. It splits windows longer than 100 days into adjacent queries to keep the multiplier at or below 100. The same grouping applies
 to long `scan_interval` values in `get_usage_summary()`.
 
 In `get_usage_breakdown()`, both `OUTDOOR` and `IRRIGATION` select the combined
@@ -186,8 +205,7 @@ flow and 1439 minutes maximum duration.
 
 For writes where the portal's broader token is known to be required,
 `FlumeClient` checks the auth capability before making the request. Examples
-include portal usage-alert rule writes and portal notification/location/account
-mutations. See [Authentication](auth.md) for the auth model.
+include portal usage-alert rule writes and notification edits. The documented Away Mode update is available with either authentication method. See [Authentication](auth.md) for the auth model.
 
 The client covers users and account updates; devices, current flow and queries;
 locations and profiles; notifications; usage alerts, rules and do-not-alert

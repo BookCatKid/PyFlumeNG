@@ -12,7 +12,7 @@ Treat 1.0.1 as the starting point for the supported 1.x API. Keep your existing 
 | `client.list_portal_devices()` and other portal aliases | Use the same client with `PortalAuth` and call `client.list_devices()` or the corresponding unprefixed method |
 | `client.portal_query(...)` / `client.raw(...)` | `client.query(...)` / `client.request(...)` |
 | `client.list_leaks(device_id)` for a single status | `client.get_leak(device_id)`. The list method now returns a list |
-| `client.list_notifications()` / `client.list_usage_alerts()` without a read filter | Pass `read=None` to keep both read and unread records |
+| `client.list_notifications()` without a read filter | Pass `read=None` to keep both read and unread records |
 | `client.get_meter_accuracy(...)` / `client.get_contact_info()` | `client.list_meter_accuracy(...)` / `client.list_contacts()` |
 | `client.build_budget_payload(...)` and similar builders | Import the builder directly from `pyflumeng` |
 | `detail.values` on a notification usage detail | `detail.samples` |
@@ -54,7 +54,7 @@ The old helper classes fetched their initial results during construction. The ne
 
 If you supplied a custom session or timeout to the old helpers, configure those on `FlumeClient` (and separately on auth for login and refresh).
 
-PyFlumeNG preserves the old default of unread records in ascending order for notifications, usage alerts, and leaks. Pass `read=True` or `sort_direction="DESC"` to change those filters. For a single device's current leak status, use `client.get_leak(device_id)`; the API can return a status without an event ID.
+Notifications default to unread records in ascending order. Use `read=True` for read notifications or `read=None` for both. Usage alerts and active leak status have no documented read filter. For a single device's current leak status, use `client.get_leak(device_id)`; the API can return a status without an event ID.
 
 ## Replacing FlumeData
 

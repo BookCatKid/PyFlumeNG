@@ -89,11 +89,45 @@ from .types import JSONDict, JSONValue, RequestParams, ResourceId
 ModelT = TypeVar("ModelT", bound=FlumeModel)
 
 
-def _minute_grouping(start: str, end: str) -> JSONDict:
-    """Keep minute SUM queries within Flume's 1,440-point limit."""
-    span = datetime.fromisoformat(end) - datetime.fromisoformat(start)
-    multiplier = ceil(span / timedelta(days=1))
-    return {"group_multiplier": multiplier} if multiplier > 1 else {}
+def _minute_sums(name: str, start: str, end: str, units: str) -> List[JSONDict]:
+    """Fit each SUM within 1,440 points and the maximum multiplier of 100."""
+    since = datetime.fromisoformat(start)
+    until = datetime.fromisoformat(end)
+    queries: List[JSONDict] = []
+    while since < until:
+        stop = min(until, since + timedelta(days=100))
+        multiplier = ceil((stop - since) / timedelta(days=1))
+        query: JSONDict = {
+            "request_id": f"{name}_{len(queries)}" if queries else name,
+            "bucket": "MIN",
+            "since_datetime": since.isoformat(" "),
+            "until_datetime": stop.isoformat(" "),
+            "operation": "SUM",
+            "units": units.upper(),
+        }
+        if multiplier > 1:
+            query["group_multiplier"] = multiplier
+        queries.append(query)
+        since = stop
+    return queries
+
+
+def _sum_results(response: QueryResult, ids: List[str]) -> Optional[float]:
+    """Do not report a partial total when a query has missing data."""
+    total = 0.0
+    for key in ids:
+        samples = response.get(key)
+        if (
+            not isinstance(samples, list)
+            or len(samples) != 1
+            or not isinstance(samples[0], dict)
+        ):
+            return None
+        value = samples[0].get("value")
+        if not isinstance(value, (int, float)):
+            return None
+        total += value
+    return total
 
 
 def _origin(url: str) -> Tuple[str, Optional[str], Optional[int]]:
@@ -208,6 +242,11 @@ class FlumeClient:
         )
         if _origin(url) != _origin(self.base_url):
             raise FlumeResponseError("Flume request URL is outside the API origin")
+        if params:
+            params = {
+                key: str(value).lower() if isinstance(value, bool) else value
+                for key, value in params.items()
+            }
         retried = False
         request_timeout = kwargs.pop("timeout", self.timeout)
         custom_headers = kwargs.pop("headers", {}) or {}
@@ -407,10 +446,7 @@ class FlumeClient:
         A repeated pagination link is treated as a server-side pagination
         failure and stops traversal instead of causing an infinite loop.
         """
-        request_params = {
-            key: str(value).lower() if isinstance(value, bool) else value
-            for key, value in (params or {}).items()
-        }
+        request_params = dict(params or {})
         request_params.setdefault("limit", 2000)
         request_params.setdefault("offset", 0)
         initial_params = request_params.copy()
@@ -489,7 +525,7 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         since_datetime: str,
-        until_datetime: str,
+        until_datetime: Optional[str],
         bucket: str,
         *,
         group_multiplier: int = 1,
@@ -502,12 +538,13 @@ class FlumeClient:
         query: JSONDict = {
             "request_id": "usage_history",
             "since_datetime": since_datetime,
-            "until_datetime": until_datetime,
             "bucket": bucket.upper(),
             "group_multiplier": group_multiplier,
             "units": units.upper(),
             "sort_direction": sort_direction.upper(),
         }
+        if until_datetime is not None:
+            query["until_datetime"] = until_datetime
         if operation is not None:
             query["operation"] = operation.upper()
         if types is not None:
@@ -563,12 +600,18 @@ class FlumeClient:
             "last_30_days": ("DAY", (now_utc - timedelta(days=30)).astimezone(zone)),
         }
         queries: List[JSONValue] = []
+        window_ids: Dict[str, List[str]] = {}
         until = now.strftime("%Y-%m-%d %H:%M:%S")
         for name, (bucket, since) in windows.items():
             start = since.strftime("%Y-%m-%d %H:%M:%S")
             # Offset-free local times can reverse or coincide at fall-back.
             # At midnight the new calendar period also has no complete minutes.
             if start >= until:
+                continue
+            if bucket == "MIN":
+                parts = _minute_sums(name, start, until, "GALLONS")
+                window_ids[name] = [str(part["request_id"]) for part in parts]
+                queries.extend(parts)
                 continue
             query: JSONDict = {
                 "request_id": name,
@@ -577,18 +620,19 @@ class FlumeClient:
                 "until_datetime": until,
                 "units": "GALLONS",
             }
-            if bucket == "MIN":
-                query.update(_minute_grouping(start, until))
             if bucket != "MON":
                 query["operation"] = "SUM"
+            window_ids[name] = [name]
             queries.append(query)
 
         results = self.query(device_id, {"queries": queries})
         response = results[0] if results else QueryResult()
-        values: JSONDict = {}
-        for name in windows:
-            samples = response.get(name, [])
-            values[name] = samples[0].get("value") if len(samples) == 1 else None
+        values: JSONDict = {
+            name: (
+                _sum_results(response, window_ids[name]) if name in window_ids else None
+            )
+            for name in windows
+        }
         return UsageSummary(values)
 
     def get_current_flow(self, device_id: ResourceId) -> Optional[CurrentFlow]:
@@ -616,7 +660,8 @@ class FlumeClient:
         return self.data("POST", self._user_path("/locations"), json=payload)
 
     def update_location(self, location_id: ResourceId, payload: JSONDict) -> JSONValue:
-        self._require_capability("portal_writes")
+        if payload.keys() != {"away_mode"}:
+            self._require_capability("portal_writes")
         return self.data(
             "PATCH", self._user_path("/locations/{0}".format(location_id)), json=payload
         )
@@ -752,7 +797,6 @@ class FlumeClient:
         )
 
     def list_usage_alerts(self, **params: JSONValue) -> List[UsageAlert]:
-        params.setdefault("read", False)
         params.setdefault("sort_direction", "ASC")
         return self.list_all(self._user_path("/usage-alerts"), params, UsageAlert)
 
@@ -909,7 +953,6 @@ class FlumeClient:
 
     def list_leaks(self, device_id: ResourceId, **params: JSONValue) -> List[Leak]:
         """Return leak-status records, including subsequent pages."""
-        params.setdefault("read", False)
         params.setdefault("sort_direction", "ASC")
         return self.list_all(
             self._user_path("/devices/{0}/leaks/active".format(device_id)),
@@ -1622,33 +1665,17 @@ class FlumeClient:
         units: str,
     ) -> float:
         """Return whole-window usage from Flume's device SUM query."""
-        request_id = "usage_breakdown_total"
-        result = self.query(
-            device_id,
-            {
-                "queries": [
-                    {
-                        "request_id": request_id,
-                        **_minute_grouping(since_datetime, until_datetime),
-                        "bucket": "MIN",
-                        "since_datetime": since_datetime,
-                        "until_datetime": until_datetime,
-                        "operation": "SUM",
-                        "units": units.upper(),
-                    }
-                ]
-            },
+        parts = _minute_sums(
+            "usage_breakdown_total", since_datetime, until_datetime, units
         )
-        if not result:
-            return 0.0
-        values = result[0].get(request_id, [])
-        if not isinstance(values, list):
-            return 0.0
-        return sum(
-            float(item["value"])
-            for item in values
-            if isinstance(item, dict) and isinstance(item.get("value"), (int, float))
-        )
+        if not parts:
+            raise ValueError("until_datetime must follow since_datetime")
+        result = self.query(device_id, {"queries": [*parts]})
+        ids = [str(part["request_id"]) for part in parts]
+        total = _sum_results(result[0], ids) if result else None
+        if total is None:
+            raise FlumeResponseError("Incomplete usage breakdown total")
+        return total
 
     @staticmethod
     def _span_display_name(span_type: str) -> str:

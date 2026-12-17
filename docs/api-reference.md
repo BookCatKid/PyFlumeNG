@@ -63,7 +63,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_device(device_id: ResourceId, **params: JSONValue) -> Optional[Device]`
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Execute queries in batches supported by the Flume API.
-- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: str, bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
+- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
   Query bucketed water usage and optional appliance breakdowns.
 - `get_usage_summary(device_id: ResourceId, device_tz: Optional[str] = None, *, scan_interval: timedelta = timedelta(minutes=5)) -> UsageSummary`
   Read seven water-usage totals in gallons using one device query.
@@ -213,6 +213,7 @@ Known notification-subscription bits used by the current portal.
 | `BUDGET` | `2` |
 | `GENERAL` | `4` |
 | `CONNECTION` | `8` |
+| `HEARTBEAT` | `CONNECTION` |
 | `BATTERY` | `16` |
 | `DEVICE_MOVED` | `32` |
 

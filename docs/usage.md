@@ -51,7 +51,7 @@ Use `create_do_not_alert_schedule()`, `update_do_not_alert_schedule()`, and `del
 ## Structured alert history
 
 `client.list_usage_alerts()` is the typed form of
-`GET /users/{user_id}/usage-alerts`. Each `UsageAlert` includes a nested
+`GET /users/{user_id}/usage-alerts`. Filter by `device_id` or use `flume_leak=True` for Smart Leak alerts. The [usage alert endpoint](https://flumetech.readme.io/reference/fetch-user-usage-alerts) has no documented `read` filter. Each `UsageAlert` includes a nested
 `UsageAlertQuery` with the stored request ID, bucket, local since/until strings,
 and timezone, plus a `duration_minutes` convenience property when the timestamps
 are parseable.
