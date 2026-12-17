@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Type Personal API filters, transport options, paginated responses, token claims, and nested model values. Add `QueryResult.samples()` for typed custom query results.
+- Support string and structured subscription targets, device IDs in alert queries, and both response status naming conventions.
+- Expose notification averages in the requested units. Only report gallons per minute for minute buckets with known units.
+- Report authentication throttling through `FlumeRateLimitError` and track quota headers during login and refresh.
+
 ## 1.0.1 (2026-12-17)
 
 **1.0.1 is the first supported PyFlumeNG 1.x release.** It replaces 1.0.0 as the starting point for public API compatibility. Most upgrades involve renaming calls, but some imports, defaults, and return types changed.

@@ -12,6 +12,11 @@ notifications = client.list_notifications(read=False)
 
 The client follows every page. Use `iter_pages()` if you need page-by-page processing. `get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
 
+The Personal API can return a string in `Subscription.alert_info`. The
+portal can return a `SubscriptionAlertInfo` object. Check the type before
+reading `.info`. Historical alerts store the list of device IDs in
+`alert.query.device_id` when a query is present.
+
 ## Notification preferences
 
 Portal notification subscriptions store their enabled categories in one integer
@@ -58,6 +63,11 @@ if notification is not None:
 sending it. `get_notification_usage_detail()` returns a typed
 `NotificationUsageDetail`; sparse budget/general notifications with no usable
 query return `None` rather than inventing values.
+
+`detail.average` and `detail.samples` use the requested units and bucket.
+For minute buckets, `detail.average_gpm` converts gallons, liters, cubic feet,
+or cubic meters to US gallons per minute. It returns `None` for other buckets,
+unrecognized units, or missing measurements.
 
 All exact signatures and return types are generated in the
 [API reference](api-reference.md).

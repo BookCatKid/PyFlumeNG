@@ -76,3 +76,9 @@ print(result[0].to_dict())
 ```
 
 These examples use `PersonalAuth`, but the same reads work with `PortalAuth`. Use `client.get_current_flow(device_id)` for current flow. Portal users can also retrieve classified usage with `list_spans()` and `get_usage_breakdown()`, described in the [client guide](client.md).
+
+## Typed results for custom queries
+
+For each result from `client.query()`, call `result.samples(request_id)` to
+get a list of `UsageSample` objects. A missing request ID returns an empty list.
+Use `result[request_id]` for the original data.
