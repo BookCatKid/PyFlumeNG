@@ -4,7 +4,6 @@ import logging
 from datetime import datetime, timedelta, timezone
 from threading import RLock
 from typing import (
-    Any,
     Callable,
     ClassVar,
     Dict,
@@ -12,7 +11,8 @@ from typing import (
     Mapping,
     Optional,
     Tuple,
-    cast,
+    TypedDict,
+    TypeGuard,
 )
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
@@ -29,7 +29,7 @@ from .constants import (  # noqa: WPS300
     PORTAL_REDIRECT_URI,
     URL_OAUTH_TOKEN,
 )
-from .errors import FlumeAuthError, FlumeResponseError
+from .errors import FlumeAuthError, FlumeRateLimitError, FlumeResponseError
 from .rate_limit import RateLimitState  # noqa: WPS300
 from .types import FlumeToken, JSONDict, ResourceId  # noqa: WPS300
 
@@ -42,10 +42,16 @@ _OAUTH_CREDENTIAL_ERRORS = frozenset(
 
 
 def _check_auth_response(
-    response: Response, message: str, expected_statuses: Tuple[int, ...] = (200,)
+    response: Response,
+    rate_limit: RateLimitState,
+    message: str,
+    expected_statuses: Tuple[int, ...] = (200,),
 ) -> None:
     """Classify auth responses without including credential-bearing bodies."""
+    rate_limit.update_from_headers(response.headers)
     status = response.status_code
+    if status == 429:
+        raise FlumeRateLimitError("Flume authentication rate limit exceeded", response)
     if status in expected_statuses:
         return
     if status in (401, 403):
@@ -66,14 +72,26 @@ def _check_auth_response(
     raise FlumeResponseError("{0} (HTTP {1})".format(message, status))
 
 
-def _validated_token(token: Mapping[str, Any]) -> FlumeToken:
+def _validated_token(token: Mapping[str, object]) -> FlumeToken:
     """Validate required OAuth token fields while preserving extra fields."""
-    access_token = token.get("access_token")
-    if not isinstance(access_token, str) or not access_token:
+    fields = dict(token)
+    if not _is_token(fields):
         raise FlumeResponseError(
             "Flume token response did not include an access token."
         )
-    return cast(FlumeToken, cast(object, dict(token)))
+    return fields
+
+
+def _is_token(token: Mapping[str, object]) -> TypeGuard[FlumeToken]:
+    access_token = token.get("access_token")
+    if not isinstance(access_token, str) or not access_token:
+        return False
+    for field in ("refresh_token", "token_type", "scope"):
+        if field in token and not isinstance(token[field], str):
+            raise FlumeResponseError(f"Invalid token field: {field}")
+    if "expires_in" in token and not isinstance(token["expires_in"], int):
+        raise FlumeResponseError("Invalid token field: expires_in")
+    return True
 
 
 def _response_token(response: Response) -> FlumeToken:
@@ -90,7 +108,12 @@ def _response_token(response: Response) -> FlumeToken:
     return _validated_token(tokens[0])
 
 
-def _token_claims(token: FlumeToken) -> Dict[str, Any]:
+class _TokenClaims(TypedDict):
+    user_id: ResourceId
+    exp: float
+
+
+def _token_claims(token: FlumeToken) -> _TokenClaims:
     """Decode the identity and expiration required for token management."""
     try:
         claims = jwt.decode(token["access_token"], options={"verify_signature": False})
@@ -108,7 +131,7 @@ def _token_claims(token: FlumeToken) -> Dict[str, Any]:
         OSError,
     ) as exc:
         raise FlumeResponseError("Flume token has invalid JWT claims.") from exc
-    return cast(Dict[str, Any], claims)
+    return _TokenClaims(user_id=claims["user_id"], exp=claims["exp"])
 
 
 class PersonalAuth:  # noqa: WPS214
@@ -122,7 +145,7 @@ class PersonalAuth:  # noqa: WPS214
         password: str,
         client_id: str,
         client_secret: str,
-        flume_token: Optional[Mapping[str, Any]] = None,
+        flume_token: Optional[Mapping[str, object]] = None,
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
         on_token_change: Optional[Callable[[FlumeToken], None]] = None,
@@ -160,7 +183,7 @@ class PersonalAuth:  # noqa: WPS214
         self._pending_token_change: Optional[FlumeToken] = None
         self._refresh_lock = RLock()
         self._token: Optional[FlumeToken] = None
-        self._decoded_token: Optional[Dict[str, Any]] = None
+        self._decoded_token: Optional[_TokenClaims] = None
         self.user_id: Optional[ResourceId] = None
         self.authorization_header: Optional[Dict[str, str]] = None
         self.rate_limit: RateLimitState = RateLimitState(120)
@@ -241,7 +264,7 @@ class PersonalAuth:  # noqa: WPS214
                 self._pending_token_change = None
 
     def _load_token(
-        self, token: Optional[Mapping[str, Any]], *, refresh_invalid: bool = True
+        self, token: Optional[Mapping[str, object]], *, refresh_invalid: bool = True
     ) -> None:
         """
         Update _token, decode token, user_id and auth header.
@@ -293,7 +316,7 @@ class PersonalAuth:  # noqa: WPS214
         )
 
         LOGGER.debug("Personal token request returned HTTP %s", response.status_code)
-        _check_auth_response(response, "Can't get personal token")
+        _check_auth_response(response, self.rate_limit, "Can't get personal token")
 
         return _response_token(response)
 
@@ -330,7 +353,7 @@ class PortalAuth:  # noqa: WPS214
         self,
         username: str,
         password: str,
-        flume_token: Optional[Mapping[str, Any]] = None,
+        flume_token: Optional[Mapping[str, object]] = None,
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
         on_token_change: Optional[Callable[[FlumeToken], None]] = None,
@@ -344,7 +367,7 @@ class PortalAuth:  # noqa: WPS214
         self._pending_token_change: Optional[FlumeToken] = None
         self._http_session: Session = http_session or Session()
         self._token: Optional[FlumeToken] = None
-        self._decoded_token: Optional[Dict[str, Any]] = None
+        self._decoded_token: Optional[_TokenClaims] = None
         self.user_id: Optional[ResourceId] = None
         self.authorization_header: Optional[Dict[str, str]] = None
         self.rate_limit: RateLimitState = RateLimitState(72000)
@@ -375,7 +398,7 @@ class PortalAuth:  # noqa: WPS214
                 },
                 timeout=self._timeout,
             )
-            _check_auth_response(response, "Can't open portal login")
+            _check_auth_response(response, self.rate_limit, "Can't open portal login")
             response = self._http_session.post(
                 PORTAL_OAUTH_AUTHORIZE_URL,
                 data={
@@ -391,7 +414,10 @@ class PortalAuth:  # noqa: WPS214
             )
 
             _check_auth_response(
-                response, "Can't authorize portal user", (301, 302, 303, 307, 308)
+                response,
+                self.rate_limit,
+                "Can't authorize portal user",
+                (301, 302, 303, 307, 308),
             )
 
             location = response.headers.get("Location")
@@ -430,13 +456,14 @@ class PortalAuth:  # noqa: WPS214
             self._notify_token_change()
             if self._token is None:
                 raise FlumeResponseError("Flume portal session is not authenticated.")
-            if not self._token.get("refresh_token"):
+            refresh_token = self._token.get("refresh_token")
+            if not refresh_token:
                 self.retrieve_token()
                 return
-            self._rotate_token(self._token["refresh_token"])
+            self._rotate_token(refresh_token)
             self._notify_token_change()
 
-    def _rotate_token(self, refresh_token: str) -> None:
+    def _rotate_token(self, refresh_token: str) -> str:
         """Queue the new credentials until the caller persists or revokes them."""
         response = self._http_session.post(
             PORTAL_OAUTH_TOKEN_URL,
@@ -448,10 +475,11 @@ class PortalAuth:  # noqa: WPS214
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             timeout=self._timeout,
         )
-        _check_auth_response(response, "Can't refresh portal token")
+        _check_auth_response(response, self.rate_limit, "Can't refresh portal token")
         token = _response_token(response)
-        token.setdefault("refresh_token", refresh_token)
+        rotated = token.setdefault("refresh_token", refresh_token)
         self._accept_token(token)
+        return rotated
 
     def refresh(self) -> None:
         """Refresh through the common PyFlumeNG auth interface."""
@@ -482,8 +510,7 @@ class PortalAuth:  # noqa: WPS214
             refresh_token = self._token.get("refresh_token") if self._token else None
             if refresh_token:
                 if self._needs_refresh():
-                    self._rotate_token(refresh_token)
-                    refresh_token = cast(FlumeToken, self._token)["refresh_token"]
+                    refresh_token = self._rotate_token(refresh_token)
                 try:
                     response = self._http_session.post(
                         PORTAL_API_URL + "/oauth/logout",
@@ -491,7 +518,9 @@ class PortalAuth:  # noqa: WPS214
                         headers=self.authorization_header,
                         timeout=self._timeout,
                     )
-                    _check_auth_response(response, "Can't log out of portal")
+                    _check_auth_response(
+                        response, self.rate_limit, "Can't log out of portal"
+                    )
                 except (RequestException, FlumeResponseError):
                     # A previous attempt may still have a token waiting to be saved.
                     self._notify_token_change()
@@ -507,9 +536,9 @@ class PortalAuth:  # noqa: WPS214
             self.user_id = None
             self.authorization_header = None
             self._pending_token_change = None
-            return cast(JSONDict, result)
+            return result if isinstance(result, dict) else {}
 
-    def _load_token(self, token: Mapping[str, Any]) -> None:
+    def _load_token(self, token: Mapping[str, object]) -> None:
         """Update token, user ID, decoded claims, and authorization header."""
         validated = _validated_token(token)
         decoded_token = _token_claims(validated)
@@ -528,7 +557,7 @@ class PortalAuth:  # noqa: WPS214
             headers={"Content-Type": "application/json"},
             timeout=self._timeout,
         )
-        _check_auth_response(response, "Can't get portal token")
+        _check_auth_response(response, self.rate_limit, "Can't get portal token")
         return _response_token(response)
 
     def _verify_token(self) -> None:

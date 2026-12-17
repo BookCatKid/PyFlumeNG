@@ -1127,7 +1127,7 @@ def test_list_spans_rejects_string_span_types(requests_mock):
             "device",
             "2026-09-06 10:00:00",
             "2026-09-06 11:00:00",
-            span_types="OUTDOOR",  # type: ignore[arg-type]
+            span_types="OUTDOOR",
         )
 
 

@@ -604,3 +604,69 @@ def test_custom_request_headers_do_not_override_bearer_token(requests_mock):
         requests_mock.last_request.headers["Authorization"]
         == auth.authorization_header["authorization"]
     )
+
+
+@pytest.mark.parametrize("prefix", ["http", "status"])
+def test_response_status_aliases_preserve_wire_fields(prefix):
+    payload = {f"{prefix}_code": 200, f"{prefix}_message": "OK"}
+    response = pyflumeng.FlumeResponse(payload)
+    assert response.http_code == response.status_code == 200
+    assert response.http_message == response.status_message == "OK"
+    assert response.to_dict() == payload
+
+
+def test_personal_resource_shapes():
+    target = "user@example.com"
+    assert pyflumeng.Subscription(alert_info=target).alert_info == target
+    alert = pyflumeng.UsageAlert(query={"device_id": ["meter"]})
+    assert alert.query.device_id == ["meter"]
+    assert pyflumeng.UsageAlertQuery().device_id == []
+    payload = {"samples": [{"value": 2.0, "types": {"SHOWER": 1.0}}]}
+    result = pyflumeng.QueryResult(payload)
+    assert result.samples("samples")[0].types == {"SHOWER": 1.0}
+    assert result.samples("missing") == []
+    assert result.to_dict() == payload
+
+
+@pytest.mark.parametrize("rows", [123, ["invalid"]])
+def test_invalid_query_samples(rows):
+    with pytest.raises(FlumeResponseError):
+        pyflumeng.QueryResult({"usage": rows}).samples("usage")
+
+
+@pytest.mark.parametrize(
+    ("units", "bucket", "average", "gpm"),
+    [
+        ("liters", "MIN", 3.785411784, 1.0),
+        ("CUBIC_FEET", "MIN", 1.0, 7.48051948),
+        ("CUBIC_METERS", "MIN", 1.0, 264.17205236),
+        ("GALLONS", "HR", 60.0, None),
+        ("GALLONS", "MIN", None, None),
+    ],
+)
+def test_notification_average_units(requests_mock, units, bucket, average, gpm):
+    client = FlumeClient(
+        PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    )
+    rows = [] if average is None else [{"value": average}]
+    requests_mock.post(
+        f"{API_BASE_URL}/users/user_id/devices/meter/query",
+        json={"data": [{"notification_detail": rows}]},
+    )
+    item = pyflumeng.Notification(
+        device_id="meter",
+        extra={
+            "query": {
+                "bucket": bucket,
+                "since_datetime": "2026-12-01 00:00:00",
+                "until_datetime": "2026-12-01 01:00:00",
+            }
+        },
+    )
+    detail = client.get_notification_usage_detail(item, units)
+    assert detail.units == units.upper()
+    assert detail.average == average
+    if gpm is None:
+        assert detail.average_gpm is None
+    else:
+        assert detail.average_gpm == pytest.approx(gpm)

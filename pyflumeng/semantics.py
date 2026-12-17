@@ -3,9 +3,9 @@
 from datetime import time
 from enum import Enum, IntFlag
 from math import floor
-from typing import Iterable, List, Optional, Sequence, cast
+from typing import Iterable, List, Optional, Sequence
 
-from .types import JSONDict, JSONValue
+from .types import JSONDict
 
 
 class NotificationPreference(IntFlag):
@@ -204,7 +204,7 @@ def build_do_not_alert_schedule_payload(
             "dtstart": "",
             "freq": "WEEKLY",
             "interval": int(interval),
-            "byweekday": cast(JSONValue, day_values),
+            "byweekday": [*day_values],
             "byhour": 0,
             "byminute": 0,
             "bysecond": 0,
@@ -213,7 +213,7 @@ def build_do_not_alert_schedule_payload(
     if span_types:
         values = [str(value) for value in span_types if str(value)]
         if values:
-            payload["span_types"] = cast(JSONValue, values)
+            payload["span_types"] = [*values]
     return payload
 
 
@@ -236,16 +236,13 @@ def build_budget_payload(
     if any(item <= 0 or item > 100 for item in percentages):
         raise ValueError("threshold percentages must be greater than 0 and at most 100")
     thresholds = [_portal_round(item * numeric_value / 100.0) for item in percentages]
-    return cast(
-        JSONDict,
-        {
-            "name": name,
-            "type": budget_type.value,
-            "value": numeric_value,
-            "thresholds": thresholds,
-            "recur_multiplier": int(recur_multiplier),
-        },
-    )
+    return {
+        "name": name,
+        "type": budget_type.value,
+        "value": numeric_value,
+        "thresholds": [*thresholds],
+        "recur_multiplier": int(recur_multiplier),
+    }
 
 
 def build_emergency_contact_payload(contact_name: str, email_address: str) -> JSONDict:

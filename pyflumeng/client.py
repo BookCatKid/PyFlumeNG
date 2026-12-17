@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from typing import (
-    Any,
     Dict,
     Iterator,
     List,
@@ -15,6 +14,7 @@ from typing import (
     Type,
     TypeVar,
     Union,
+    Unpack,
     cast,
     overload,
 )
@@ -84,9 +84,34 @@ from .semantics import (
 from .semantics import (
     build_usage_alert_rule_payload as _build_usage_alert_rule_payload,
 )
-from .types import JSONDict, JSONValue, RequestParams, ResourceId
+from .types import (
+    AlertParams,
+    ContactParams,
+    DeviceIncludes,
+    DeviceParams,
+    JSONDict,
+    JSONValue,
+    LocationParams,
+    NotificationParams,
+    PageParams,
+    QueryParam,
+    RequestBody,
+    RequestOptions,
+    RequestParams,
+    ResourceId,
+    Seekable,
+    SubscriptionParams,
+    TransportOptions,
+)
 
 ModelT = TypeVar("ModelT", bound=FlumeModel)
+
+
+def _request_params(params: PageParams | DeviceIncludes) -> RequestParams:
+    """Convert a route's typed filters to a query parameter mapping."""
+    # Open TypedDicts are only assignable to Mapping[str, object], even
+    # though all of our declared filter fields are valid query parameters.
+    return cast(RequestParams, params)
 
 
 def _minute_sums(name: str, start: str, end: str, units: str) -> List[JSONDict]:
@@ -144,11 +169,15 @@ def _origin(url: str) -> Tuple[str, Optional[str], Optional[int]]:
     return parts.scheme, parts.hostname, port
 
 
-def _track_replayable_body(value: Any, positions: List[Tuple[Any, int]]) -> bool:
+def _track_replayable_body(
+    value: object, positions: List[Tuple[Seekable, int]]
+) -> bool:
     if value is None or isinstance(value, (str, bytes, bytearray, int, float, bool)):
         return True
     if hasattr(value, "read"):
         try:
+            if not isinstance(value, Seekable):
+                return False
             positions.append((value, value.tell()))
             return True
         except (AttributeError, OSError, ValueError):
@@ -215,8 +244,8 @@ class FlumeClient:
         path: str,
         params: Optional[RequestParams] = None,
         json: Optional[JSONValue] = None,
-        data: Any = None,
-        **kwargs: Any,
+        data: RequestBody | None = None,
+        **kwargs: Unpack[TransportOptions],
     ) -> JSONDict:
         """Return the complete Flume response envelope.
 
@@ -231,8 +260,8 @@ class FlumeClient:
         path: str,
         params: Optional[RequestParams] = None,
         json: Optional[JSONValue] = None,
-        data: Any = None,
-        **kwargs: Any,
+        data: RequestBody | None = None,
+        **kwargs: Unpack[TransportOptions],
     ) -> Tuple[JSONDict, Response]:
         """Execute the request and preserve its response alongside the envelope."""
         url = (
@@ -248,14 +277,14 @@ class FlumeClient:
                 for key, value in params.items()
             }
         retried = False
-        request_timeout = kwargs.pop("timeout", self.timeout)
-        custom_headers = kwargs.pop("headers", {}) or {}
+        kwargs.setdefault("timeout", self.timeout)
+        custom_headers = kwargs.get("headers") or {}
         headers = {
             key: value
             for key, value in custom_headers.items()
             if key.lower() != "authorization"
         }
-        positions: List[Tuple[Any, int]] = []
+        positions: List[Tuple[Seekable, int]] = []
         data_replayable = _track_replayable_body(data, positions)
         files_replayable = _track_replayable_body(kwargs.get("files"), positions)
         replayable = data_replayable and files_replayable
@@ -263,15 +292,16 @@ class FlumeClient:
             self.auth.ensure_valid()
             with self.auth._refresh_lock:
                 sent_token = self.auth.token
-                request_headers = {**headers, **(self.auth.authorization_header or {})}
+                kwargs["headers"] = {
+                    **headers,
+                    **(self.auth.authorization_header or {}),
+                }
             response = self._http_session.request(
                 method.upper(),
                 url,
-                headers=request_headers,
-                params=cast(Any, params),
+                params=params,
                 json=json,
                 data=data,
-                timeout=request_timeout,
                 **kwargs,
             )
             self.last_response = response
@@ -323,8 +353,10 @@ class FlumeClient:
         method: str,
         path: str,
         model: Type[ModelT],
-        **kwargs: Any,
-    ) -> Union[ModelT, List[ModelT]]: ...
+        *,
+        requires_capability: str | None = None,
+        **kwargs: Unpack[RequestOptions],
+    ) -> Union[ModelT, List[ModelT], None]: ...
 
     @overload
     def data(
@@ -332,7 +364,9 @@ class FlumeClient:
         method: str,
         path: str,
         model: None = None,
-        **kwargs: Any,
+        *,
+        requires_capability: str | None = None,
+        **kwargs: Unpack[RequestOptions],
     ) -> JSONValue: ...
 
     def data(
@@ -340,12 +374,15 @@ class FlumeClient:
         method: str,
         path: str,
         model: Optional[Type[FlumeModel]] = None,
-        **kwargs: Any,
-    ) -> Any:
+        *,
+        requires_capability: str | None = None,
+        **kwargs: Unpack[RequestOptions],
+    ) -> FlumeModel | Sequence[FlumeModel] | JSONValue:
         """Return the response data parsed into portal-shaped models."""
-        required_capability = kwargs.pop("requires_capability", None)
-        if required_capability is not None:
-            self._require_capability(required_capability)
+        if requires_capability is not None:
+            self._require_capability(requires_capability)
+        if model is None:
+            return self.request(method, path, **kwargs).get("data", [])
         return self.response(method, path, model=model, **kwargs).data
 
     @overload
@@ -354,7 +391,7 @@ class FlumeClient:
         method: str,
         path: str,
         model: Type[ModelT],
-        **kwargs: Any,
+        **kwargs: Unpack[RequestOptions],
     ) -> FlumeResponse[ModelT]: ...
 
     @overload
@@ -363,31 +400,37 @@ class FlumeClient:
         method: str,
         path: str,
         model: None = None,
-        **kwargs: Any,
+        **kwargs: Unpack[RequestOptions],
     ) -> FlumeResponse[JSONValue]: ...
 
     def response(
         self,
         method: str,
         path: str,
-        model: Optional[Type[FlumeModel]] = None,
-        **kwargs: Any,
-    ) -> FlumeResponse[Any]:
+        model: Optional[Type[ModelT]] = None,
+        **kwargs: Unpack[RequestOptions],
+    ) -> FlumeResponse[ModelT] | FlumeResponse[JSONValue]:
         """Return a typed Flume response envelope."""
-        return FlumeResponse(self.request(method, path, **kwargs), model=model)
+        envelope = self.request(method, path, **kwargs)
+        if model is None:
+            return FlumeResponse[JSONValue](envelope)
+        return FlumeResponse[ModelT](envelope, model=model)
 
     def data_one(
         self,
         method: str,
         path: str,
         model: Type[ModelT],
-        **kwargs: Any,
+        **kwargs: Unpack[RequestOptions],
     ) -> Optional[ModelT]:
         """Return the first parsed resource, matching portal ``model()`` calls."""
         value = self.data(method, path, model, **kwargs)
         if isinstance(value, list):
             return value[0] if value else None
-        return cast(Optional[ModelT], value)
+        return value
+
+    @overload
+    def list_all(self, path: str, *, model: Type[ModelT]) -> List[ModelT]: ...
 
     @overload
     def list_all(
@@ -409,16 +452,21 @@ class FlumeClient:
         path: str,
         params: Optional[RequestParams] = None,
         model: Type[FlumeModel] = FlumeModel,
-    ) -> Any:
+    ) -> Sequence[FlumeModel]:
         """Fetch every page from a paginated Flume list endpoint."""
         results: List[FlumeModel] = []
         for page in self.iter_pages(path, params=params, model=model):
             page_data = page.data or []
             if isinstance(page_data, list):
-                results.extend(cast(List[FlumeModel], page_data))
+                results.extend(page_data)
             else:
-                results.append(cast(FlumeModel, page_data))
+                results.append(page_data)
         return results
+
+    @overload
+    def iter_pages(
+        self, path: str, *, model: Type[ModelT]
+    ) -> Iterator[FlumeResponse[ModelT]]: ...
 
     @overload
     def iter_pages(
@@ -439,8 +487,8 @@ class FlumeClient:
         self,
         path: str,
         params: Optional[RequestParams] = None,
-        model: Type[FlumeModel] = FlumeModel,
-    ) -> Any:
+        model: type[ModelT] | None = None,
+    ) -> Iterator[FlumeResponse[ModelT] | FlumeResponse[FlumeModel]]:
         """Yield typed response envelopes for each page of a list endpoint.
 
         A repeated pagination link is treated as a server-side pagination
@@ -462,7 +510,13 @@ class FlumeClient:
             if marker in seen:
                 raise RuntimeError("Flume pagination returned a repeated next link")
             seen.add(marker)
-            page = self.response("GET", next_path, model=model, params=request_params)
+            page = (
+                self.response("GET", next_path, model=model, params=request_params)
+                if model is not None
+                else self.response(
+                    "GET", next_path, model=FlumeModel, params=request_params
+                )
+            )
             yield page
             next_path = page.next_url
             if next_path:
@@ -488,36 +542,46 @@ class FlumeClient:
     def get_user(self) -> Optional[User]:
         return self.data_one("GET", self._user_path(), User)
 
-    def list_devices(self, **params: JSONValue) -> List[Device]:
+    def list_devices(self, **params: Unpack[DeviceParams]) -> List[Device]:
         params.setdefault("user", True)
         params.setdefault("location", True)
-        return self.list_all(self._user_path("/devices"), params, Device)
+        return self.list_all(
+            self._user_path("/devices"), _request_params(params), Device
+        )
 
     def get_device(
-        self, device_id: ResourceId, **params: JSONValue
+        self, device_id: ResourceId, **params: Unpack[DeviceIncludes]
     ) -> Optional[Device]:
         return self.data_one(
             "GET",
             self._user_path("/devices/{0}".format(device_id)),
             Device,
-            params=params,
+            params=_request_params(params),
         )
+
+    def _resources(
+        self,
+        method: str,
+        path: str,
+        model: type[ModelT],
+        **kwargs: Unpack[RequestOptions],
+    ) -> list[ModelT]:
+        value = self.data(method, path, model, **kwargs)
+        if value is None:
+            return []
+        return value if isinstance(value, list) else [value]
 
     def query(self, device_id: ResourceId, payload: JSONDict) -> List[QueryResult]:
         """Execute queries in batches supported by the Flume API."""
         queries = payload.get("queries")
         path = self._user_path("/devices/{0}/query".format(device_id))
         if not isinstance(queries, list) or len(queries) <= 10:
-            return cast(
-                List[QueryResult], self.data("POST", path, QueryResult, json=payload)
-            )
+            return self._resources("POST", path, QueryResult, json=payload)
         combined = QueryResult()
         for offset in range(0, len(queries), 10):
             chunk = dict(payload)
             chunk["queries"] = queries[offset : offset + 10]
-            for result in cast(
-                List[QueryResult], self.data("POST", path, QueryResult, json=chunk)
-            ):
+            for result in self._resources("POST", path, QueryResult, json=chunk):
                 combined.update(result.to_dict())
         return [combined]
 
@@ -551,9 +615,9 @@ class FlumeClient:
             filters = (types,) if isinstance(types, str) else types
             query["types"] = [item.upper() for item in filters]
         samples = [
-            UsageSample(sample)
+            sample
             for result in self.query(device_id, {"queries": [query]})
-            for sample in result.get("usage_history", [])
+            for sample in result.samples("usage_history")
         ]
         return sorted(
             samples,
@@ -643,8 +707,10 @@ class FlumeClient:
         )
 
     # Locations and account mutations.
-    def list_locations(self, **params: JSONValue) -> List[Location]:
-        return self.list_all(self._user_path("/locations"), params, Location)
+    def list_locations(self, **params: Unpack[LocationParams]) -> List[Location]:
+        return self.list_all(
+            self._user_path("/locations"), _request_params(params), Location
+        )
 
     def get_location_profiles(self) -> Optional[LocationProfiles]:
         """Fetch the portal's appliance/profile metadata."""
@@ -677,10 +743,14 @@ class FlumeClient:
         return self.data("PATCH", self._user_path("/email"), json=payload)
 
     # Notifications, alerts, and rules.
-    def list_notifications(self, **params: JSONValue) -> List[Notification]:
+    def list_notifications(
+        self, **params: Unpack[NotificationParams]
+    ) -> List[Notification]:
         params.setdefault("read", False)
         params.setdefault("sort_direction", "ASC")
-        return self.list_all(self._user_path("/notifications"), params, Notification)
+        return self.list_all(
+            self._user_path("/notifications"), _request_params(params), Notification
+        )
 
     def get_notification(self, notification_id: ResourceId) -> Optional[Notification]:
         """Return one notification by ID using the collection route.
@@ -770,18 +840,23 @@ class FlumeClient:
             return None
         query = item.extra.query
         result = self.query(item.device_id, payload)
-        raw_values = result[0].get("notification_detail", []) if result else []
-        values = (
-            [
-                float(value["value"])
-                for value in raw_values
-                if isinstance(value, dict)
-                and isinstance(value.get("value"), (int, float))
-            ]
-            if isinstance(raw_values, list)
-            else []
-        )
-        average_gpm = (sum(values) / len(values)) if values else None
+        samples = result[0].samples("notification_detail") if result else []
+        values = [
+            float(sample.value)
+            for sample in samples
+            if isinstance(sample.value, (int, float))
+        ]
+        average = sum(values) / len(values) if values else None
+        average_gpm = None
+        if average is not None and query.bucket.upper() == "MIN":
+            units_per_gallon = {
+                "GALLONS": 1.0,
+                "LITERS": 3.785411784,
+                "CUBIC_FEET": 231 / 1728,
+                "CUBIC_METERS": 0.003785411784,
+            }.get(units.upper())
+            if units_per_gallon is not None:
+                average_gpm = average / units_per_gallon
         return NotificationUsageDetail(
             notification_id=item.id,
             device_id=item.device_id,
@@ -792,33 +867,36 @@ class FlumeClient:
             tz=query.tz,
             units=units.upper(),
             duration_minutes=query.duration_minutes,
+            average=average,
             average_gpm=average_gpm,
             samples=values,
         )
 
-    def list_usage_alerts(self, **params: JSONValue) -> List[UsageAlert]:
+    def list_usage_alerts(self, **params: Unpack[AlertParams]) -> List[UsageAlert]:
         params.setdefault("sort_direction", "ASC")
-        return self.list_all(self._user_path("/usage-alerts"), params, UsageAlert)
+        return self.list_all(
+            self._user_path("/usage-alerts"), _request_params(params), UsageAlert
+        )
 
     def list_event_rules(
         self,
         device_id: ResourceId,
-        **params: JSONValue,
+        **params: Unpack[PageParams],
     ) -> List[UsageAlertRule]:
         return self.list_all(
             self._user_path("/devices/{0}/rules".format(device_id)),
-            params,
+            _request_params(params),
             UsageAlertRule,
         )
 
     def list_usage_alert_rules(
         self,
         device_id: ResourceId,
-        **params: JSONValue,
+        **params: Unpack[PageParams],
     ) -> List[UsageAlertRule]:
         return self.list_all(
             self._user_path("/devices/{0}/rules/usage-alerts".format(device_id)),
-            params,
+            _request_params(params),
             UsageAlertRule,
         )
 
@@ -951,7 +1029,7 @@ class FlumeClient:
             device_id, rule_id, {"active": bool(active)}
         )
 
-    def list_leaks(self, device_id: ResourceId, **params: JSONValue) -> List[Leak]:
+    def list_leaks(self, device_id: ResourceId, **params: QueryParam) -> List[Leak]:
         """Return leak-status records, including subsequent pages."""
         params.setdefault("sort_direction", "ASC")
         return self.list_all(
@@ -971,9 +1049,13 @@ class FlumeClient:
         )
 
     # Budgets and subscriptions.
-    def list_budgets(self, device_id: ResourceId, **params: JSONValue) -> List[Budget]:
+    def list_budgets(
+        self, device_id: ResourceId, **params: Unpack[PageParams]
+    ) -> List[Budget]:
         return self.list_all(
-            self._user_path("/devices/{0}/budgets".format(device_id)), params, Budget
+            self._user_path("/devices/{0}/budgets".format(device_id)),
+            _request_params(params),
+            Budget,
         )
 
     def get_budget(
@@ -1059,11 +1141,15 @@ class FlumeClient:
             self._user_path("/devices/{0}/budgets/{1}".format(device_id, budget_id)),
         )
 
-    def list_subscriptions(self, **params: JSONValue) -> List[Subscription]:
-        return self.list_all(self._user_path("/subscriptions"), params, Subscription)
+    def list_subscriptions(
+        self, **params: Unpack[SubscriptionParams]
+    ) -> List[Subscription]:
+        return self.list_all(
+            self._user_path("/subscriptions"), _request_params(params), Subscription
+        )
 
     def list_notification_subscriptions(
-        self, **params: JSONValue
+        self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List ordinary (non-emergency) notification subscriptions."""
         return [
@@ -1072,7 +1158,9 @@ class FlumeClient:
             if not subscription.emergency_contact
         ]
 
-    def list_emergency_contacts(self, **params: JSONValue) -> List[Subscription]:
+    def list_emergency_contacts(
+        self, **params: Unpack[SubscriptionParams]
+    ) -> List[Subscription]:
         """List emergency contacts modeled as location subscriptions."""
         return [
             subscription
@@ -1176,7 +1264,7 @@ class FlumeClient:
     def list_do_not_alert_schedules(
         self,
         device_id: ResourceId,
-        **params: JSONValue,
+        **params: QueryParam,
     ) -> List[DoNotAlertSchedule]:
         return self.list_all(
             self._user_path("/devices/{0}/do-not-alert-schedules".format(device_id)),
@@ -1351,7 +1439,7 @@ class FlumeClient:
     def list_location_access(
         self,
         location_id: ResourceId,
-        **params: JSONValue,
+        **params: QueryParam,
     ) -> List[LocationAccess]:
         return self.list_all(
             self._user_path("/locations/{0}/access".format(location_id)),
@@ -1404,7 +1492,7 @@ class FlumeClient:
         return self.revoke_location_access(location_id, access_id)
 
     def list_integrations(
-        self, device_id: ResourceId, **params: JSONValue
+        self, device_id: ResourceId, **params: QueryParam
     ) -> List[Integration]:
         return self.list_all(
             self._user_path("/devices/{0}/integrations".format(device_id)),
@@ -1531,7 +1619,7 @@ class FlumeClient:
         return self.update_span(device_id, span_id, {"type": span_type})
 
     def list_span_types(
-        self, location_id: ResourceId, **params: JSONValue
+        self, location_id: ResourceId, **params: QueryParam
     ) -> List[SpanType]:
         return self.list_all(
             self._user_path("/locations/{0}/span-types".format(location_id)),
@@ -1690,13 +1778,10 @@ class FlumeClient:
         )
 
     def list_meter_accuracy(self, device_id: ResourceId) -> List[AccuracyResult]:
-        return cast(
-            List[AccuracyResult],
-            self.data(
-                "GET",
-                self._user_path("/devices/{0}/meters/accuracy".format(device_id)),
-                AccuracyResult,
-            ),
+        return self._resources(
+            "GET",
+            self._user_path("/devices/{0}/meters/accuracy".format(device_id)),
+            AccuracyResult,
         )
 
     def submit_meter_accuracy(
@@ -1774,7 +1859,7 @@ class FlumeClient:
     def list_purchase_options(
         self,
         device_id: ResourceId,
-        **params: JSONValue,
+        **params: QueryParam,
     ) -> List[PurchaseOption]:
         return self.list_all(
             self._user_path("/devices/{0}/purchase-options".format(device_id)),
@@ -1782,20 +1867,20 @@ class FlumeClient:
             PurchaseOption,
         )
 
-    def list_pro_services(self, **params: JSONValue) -> List[ProService]:
+    def list_pro_services(self, **params: QueryParam) -> List[ProService]:
         return self.list_all("/pro-services", params, ProService)
 
-    def list_insurers(self, **params: JSONValue) -> List[Insurer]:
+    def list_insurers(self, **params: QueryParam) -> List[Insurer]:
         return self.list_all("/insurers", params, Insurer)
 
-    def list_clients(self, **params: JSONValue) -> List[ApiClient]:
+    def list_clients(self, **params: QueryParam) -> List[ApiClient]:
         return self.list_all(self._user_path("/clients"), params, ApiClient)
 
     def create_client(self, payload: Optional[JSONDict] = None) -> JSONValue:
         return self.data("POST", self._user_path("/clients"), json=payload or {})
 
-    def list_contacts(self, **params: JSONValue) -> List[Contact]:
-        return self.list_all("/contacts", params, Contact)
+    def list_contacts(self, **params: Unpack[ContactParams]) -> List[Contact]:
+        return self.list_all("/contacts", _request_params(params), Contact)
 
     @staticmethod
     def _portal_image_data(value: str) -> str:
@@ -1804,6 +1889,8 @@ class FlumeClient:
             return value.split(",", 1)[1]
         return value
 
-    def raw_response(self, method: str, path: str, **kwargs: Any) -> Response:
+    def raw_response(
+        self, method: str, path: str, **kwargs: Unpack[RequestOptions]
+    ) -> Response:
         """Call an endpoint and return the underlying Requests response."""
         return self._request(method, path, **kwargs)[1]

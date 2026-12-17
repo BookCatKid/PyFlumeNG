@@ -10,44 +10,50 @@ from copy import deepcopy
 from datetime import datetime
 from math import floor
 from typing import (
-    Any,
     ClassVar,
     Dict,
     Generic,
+    Iterator,
     List,
     Mapping,
     Optional,
+    Sequence,
     Set,
     Type,
     TypeVar,
     Union,
-    cast,
     overload,
 )
 
+from .errors import FlumeResponseError
 from .semantics import (
     NotificationPreference,
     set_notification_preference_bit,
     unknown_notification_preference_bits,
 )
-from .types import JSONDict, JSONValue, ResourceId
+from .types import JSONDict, JSONPrimitive, JSONValue, ResourceId
 
 ModelT = TypeVar("ModelT", bound="FlumeModel")
 ResponseT = TypeVar("ResponseT")
 
 
-class FlumeModel(MutableMapping[str, Any]):
+ModelValue = Union[
+    JSONPrimitive, "FlumeModel", Sequence["ModelValue"], Mapping[str, "ModelValue"]
+]
+
+
+class FlumeModel(MutableMapping[str, ModelValue]):
     """Open resource model compatible with both attributes and mappings."""
 
-    defaults: ClassVar[Dict[str, Any]] = {}
+    defaults: ClassVar[Dict[str, ModelValue]] = {}
     nested: ClassVar[Dict[str, Type["FlumeModel"]]] = {}
     _present_fields: Set[str]
-    _extra_fields: Dict[str, Any]
+    _extra_fields: Dict[str, ModelValue]
 
     def __init__(
         self,
-        value: Optional[Mapping[str, Any]] = None,
-        **fields: Any,
+        value: Optional[Mapping[str, ModelValue]] = None,
+        **fields: ModelValue,
     ) -> None:
         source = dict(value or {})
         source.update(fields)
@@ -58,7 +64,7 @@ class FlumeModel(MutableMapping[str, Any]):
         for key, item in source.items():
             self[key] = item
 
-    def __setattr__(self, key: str, value: Any) -> None:
+    def __setattr__(self, key: str, value: ModelValue) -> None:
         model = type(self).nested.get(key)
         if model is not None and value is not None:
             if isinstance(value, list):
@@ -106,21 +112,21 @@ class FlumeModel(MutableMapping[str, Any]):
         else:
             object.__delattr__(self, key)
 
-    def __getitem__(self, key: str) -> Any:
+    def __getitem__(self, key: str) -> ModelValue:
         if not self._is_present(key):
             raise KeyError(key)
         return (
             self._extra_fields[key] if key in self._extra_fields else self.__dict__[key]
         )
 
-    def __setitem__(self, key: str, value: Any) -> None:
+    def __setitem__(self, key: str, value: ModelValue) -> None:
         if key.startswith("_") or hasattr(type(self), key):
             self._extra_fields[key] = value
             self._present_fields.add(key)
         else:
             setattr(self, key, value)
 
-    def setdefault(self, key: str, default: Any = None) -> Any:
+    def setdefault(self, key: str, default: ModelValue = None) -> ModelValue:
         """Return the stored value after any nested model conversion."""
         if key not in self:
             self[key] = default
@@ -144,7 +150,7 @@ class FlumeModel(MutableMapping[str, Any]):
         else:
             object.__delattr__(self, key)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return (
             key for key in (self.__dict__ | self._extra_fields) if self._is_present(key)
         )
@@ -160,20 +166,21 @@ class FlumeModel(MutableMapping[str, Any]):
         return NotImplemented
 
     def to_dict(self) -> JSONDict:
-        result: Dict[str, Any] = {}
-        for key, value in self.items():
-            if isinstance(value, FlumeModel):
-                value = value.to_dict()
-            elif isinstance(value, list):
-                value = [
-                    item.to_dict() if isinstance(item, FlumeModel) else item
-                    for item in value
-                ]
-            result[key] = deepcopy(value)
-        return cast(JSONDict, result)
+        return {key: _to_json(value) for key, value in self.items()}
 
     def __repr__(self) -> str:
         return "{0}({1!r})".format(type(self).__name__, self.to_dict())
+
+
+def _to_json(value: ModelValue) -> JSONValue:
+    """Copy nested resources and containers into independent JSON values."""
+    if isinstance(value, FlumeModel):
+        return value.to_dict()
+    if isinstance(value, Mapping):
+        return {key: _to_json(item) for key, item in value.items()}
+    if isinstance(value, (str, int, float)) or value is None:
+        return value
+    return [_to_json(item) for item in value]
 
 
 class FlumeResponse(FlumeModel, Generic[ResponseT]):
@@ -182,10 +189,12 @@ class FlumeResponse(FlumeModel, Generic[ResponseT]):
     success: bool
     code: Optional[int]
     message: Optional[str]
+    status_code: Optional[int]
+    status_message: Optional[str]
     http_code: Optional[int]
     http_message: Optional[str]
     detailed: JSONValue
-    data: Union[ResponseT, List[ResponseT], JSONValue]
+    data: Union[ResponseT, List[ResponseT], None]
     count: int
     pagination: Optional[JSONDict]
 
@@ -193,6 +202,8 @@ class FlumeResponse(FlumeModel, Generic[ResponseT]):
         "success": False,
         "code": None,
         "message": None,
+        "status_code": None,
+        "status_message": None,
         "http_code": None,
         "http_message": None,
         "detailed": None,
@@ -203,21 +214,19 @@ class FlumeResponse(FlumeModel, Generic[ResponseT]):
 
     def __init__(
         self,
-        value: Optional[Mapping[str, Any]] = None,
+        value: Optional[Mapping[str, ModelValue]] = None,
         model: Optional[Type[FlumeModel]] = None,
     ) -> None:
         super().__init__(value)
-        if model is not None and isinstance(self.data, list):
-            object.__setattr__(
-                self,
-                "data",
-                cast(
-                    Any,
-                    modelize(cast(List[Mapping[str, Any]], self.data), model),
-                ),
-            )
-        elif model is not None and isinstance(self.data, Mapping):
-            object.__setattr__(self, "data", cast(Any, modelize(self.data, model)))
+        # Flume uses both spellings. Preserve the original keys in to_dict().
+        for field in ("code", "message"):
+            status, http = f"status_{field}", f"http_{field}"
+            if status not in self:
+                object.__setattr__(self, status, self.get(http))
+            elif http not in self:
+                object.__setattr__(self, http, self[status])
+        if model is not None and self.data is not None:
+            object.__setattr__(self, "data", modelize(self.get("data", []), model))
 
     @property
     def next_url(self) -> Optional[str]:
@@ -576,6 +585,7 @@ Notification.nested = {"extra": NotificationExtra}
 class UsageAlertQuery(FlumeModel):
     """Query window stored on a triggered usage-alert history item."""
 
+    device_id: List[ResourceId]
     request_id: str
     bucket: str
     since_datetime: str
@@ -583,6 +593,7 @@ class UsageAlertQuery(FlumeModel):
     tz: str
 
     defaults = {
+        "device_id": [],
         "request_id": "",
         "bucket": "",
         "since_datetime": "",
@@ -634,6 +645,7 @@ class NotificationUsageDetail(FlumeModel):
     tz: str
     units: str
     duration_minutes: Optional[float]
+    average: Optional[float]
     average_gpm: Optional[float]
     samples: List[float]
 
@@ -647,6 +659,7 @@ class NotificationUsageDetail(FlumeModel):
         "tz": "",
         "units": "GALLONS",
         "duration_minutes": None,
+        "average": None,
         "average_gpm": None,
         "samples": [],
     }
@@ -654,6 +667,13 @@ class NotificationUsageDetail(FlumeModel):
 
 class QueryResult(FlumeModel):
     """Query result whose keys are the caller-supplied request IDs."""
+
+    def samples(self, request_id: str) -> list["UsageSample"]:
+        """Read one request's samples while preserving raw query keys."""
+        rows = self.get(request_id, [])
+        if not isinstance(rows, list):
+            raise FlumeResponseError("Expected a list of usage samples")
+        return [_parse_resource(row, UsageSample) for row in rows]
 
 
 class UsageSummary(FlumeModel):
@@ -864,7 +884,7 @@ class Subscription(FlumeModel):
     id: Optional[ResourceId]
     user_id: Optional[ResourceId]
     alert_type: Optional[str]
-    alert_info: Optional[SubscriptionAlertInfo]
+    alert_info: Optional[Union[str, SubscriptionAlertInfo]]
     device_id: Optional[ResourceId]
     notification_types: int
     created_datetime: Optional[str]
@@ -1175,7 +1195,7 @@ class Contact(FlumeModel):
     id: Optional[ResourceId]
     category: Optional[str]
     type: Optional[str]
-    detail: JSONValue
+    detail: Optional[str]
 
     defaults = {"id": None, "category": None, "type": None, "detail": None}
 
@@ -1267,23 +1287,36 @@ LocationProfiles.nested = {
 
 
 @overload
-def modelize(value: List[Mapping[str, Any]], model: Type[ModelT]) -> List[ModelT]: ...
+def modelize(value: Mapping[str, ModelValue], model: Type[ModelT]) -> ModelT: ...
 
 
 @overload
-def modelize(value: Mapping[str, Any], model: Type[ModelT]) -> ModelT: ...
+def modelize(
+    value: list[Mapping[str, ModelValue]], model: Type[ModelT]
+) -> list[ModelT]: ...
+
+
+@overload
+def modelize(value: ModelValue, model: Type[ModelT]) -> ModelT | list[ModelT]: ...
 
 
 @overload
 def modelize(value: JSONValue, model: None) -> JSONValue: ...
 
 
-def modelize(value: Any, model: Optional[Type[ModelT]]) -> Any:
+def modelize(value: ModelValue, model: Optional[Type[ModelT]]) -> ModelValue:
     """Convert API data to one model or a list of models."""
     if model is None:
         return value
+
     if isinstance(value, list):
-        return [model(item) if not isinstance(item, model) else item for item in value]
-    if isinstance(value, Mapping):
-        return value if isinstance(value, model) else model(value)
-    return value
+        return [_parse_resource(item, model) for item in value]
+    return _parse_resource(value, model)
+
+
+def _parse_resource(item: ModelValue, model: type[ModelT]) -> ModelT:
+    if isinstance(item, model):
+        return item
+    if not isinstance(item, Mapping):
+        raise FlumeResponseError("Expected a Flume resource object")
+    return model(item)

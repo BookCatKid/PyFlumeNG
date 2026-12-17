@@ -1,0 +1,43 @@
+"""Static assertions for callers of the installed, typed API."""
+
+from collections.abc import Iterator
+from io import BytesIO
+from typing import assert_type
+
+from pyflumeng import (
+    Device,
+    FlumeClient,
+    FlumeModel,
+    FlumeResponse,
+    QueryResult,
+    Subscription,
+    SubscriptionAlertInfo,
+    UsageAlertQuery,
+    UsageSample,
+)
+from pyflumeng.types import JSONDict, JSONValue, ResourceId
+
+
+def check_client(client: FlumeClient) -> None:
+    path = "/devices"
+    assert_type(client.list_devices(location=True, type=2), list[Device])
+    assert_type(client.list_all(path), list[FlumeModel])
+    assert_type(client.list_all(path, model=Device), list[Device])
+    assert_type(client.iter_pages(path, model=Device), Iterator[FlumeResponse[Device]])
+    page = next(client.iter_pages(path, {"limit": 10}, Device))
+    assert_type(page.data, Device | list[Device] | None)
+    assert_type(page.status_code, int | None)
+    assert_type(client.data_one("GET", path, Device), Device | None)
+    assert_type(client.data("GET", path, Device), Device | list[Device] | None)
+    assert_type(client.data("GET", path), JSONValue)
+    assert_type(client.response("GET", path), FlumeResponse[JSONValue])
+    assert_type(client.request("POST", path, files={"file": BytesIO()}), JSONDict)
+    assert_type(client.list_notifications(read=None)[0].read, bool)
+
+
+def check_models(
+    result: QueryResult, subscription: Subscription, query: UsageAlertQuery
+) -> None:
+    assert_type(result.samples("daily"), list[UsageSample])
+    assert_type(subscription.alert_info, SubscriptionAlertInfo | str | None)
+    assert_type(query.device_id, list[ResourceId])

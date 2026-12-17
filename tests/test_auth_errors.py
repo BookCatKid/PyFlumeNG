@@ -7,6 +7,7 @@ import pytest
 
 from pyflumeng import (
     FlumeAuthError,
+    FlumeRateLimitError,
     FlumeResponseError,
     PersonalAuth,
     PortalAuth,
@@ -105,3 +106,34 @@ def test_portal_authorize_oauth_error(requests_mock, valid_state):
     with pytest.raises(FlumeResponseError) as exc:
         PortalAuth("user", "password")
     assert isinstance(exc.value, FlumeAuthError) == valid_state
+
+
+@pytest.mark.parametrize("portal", [False, True])
+def test_refresh_rate_limit_metadata(requests_mock, portal):
+    auth = (
+        PortalAuth("user", "password", CONST_FLUME_TOKEN)
+        if portal
+        else PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    )
+    requests_mock.post(
+        constants.URL_OAUTH_TOKEN,
+        status_code=429,
+        headers={"Retry-After": "60", "X-RateLimit-Remaining": "0"},
+        json={"message": "sensitive server detail"},
+    )
+    with pytest.raises(FlumeRateLimitError) as exc:
+        auth.refresh_token()
+    assert exc.value.status_code == 429
+    assert exc.value.retry_after == auth.rate_limit.retry_after == "60"
+    assert auth.rate_limit.remaining == 0
+    assert "sensitive server detail" not in str(exc.value)
+
+
+def test_login_rate_limit_state(requests_mock):
+    requests_mock.post(
+        constants.URL_OAUTH_TOKEN,
+        text=load_fixture(CONST_TOKEN_FILE),
+        headers={"X-RateLimit-Remaining": "119"},
+    )
+    auth = PersonalAuth("user", "password", "id", "secret")
+    assert auth.rate_limit.remaining == 119
