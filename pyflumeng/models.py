@@ -17,29 +17,25 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Self,
     Sequence,
     Set,
     Type,
     TypeVar,
     Union,
-    overload,
 )
 
-from .errors import FlumeResponseError
 from .semantics import (
     NotificationPreference,
     set_notification_preference_bit,
     unknown_notification_preference_bits,
 )
-from .types import JSONDict, JSONPrimitive, JSONValue, ResourceId
+from .types import JSONDict, JSONValue, ResourceId
 
-ModelT = TypeVar("ModelT", bound="FlumeModel")
 ResponseT = TypeVar("ResponseT")
 
 
-ModelValue = Union[
-    JSONPrimitive, "FlumeModel", Sequence["ModelValue"], Mapping[str, "ModelValue"]
-]
+ModelValue = Union[JSONValue, "FlumeModel", Sequence[Union[JSONValue, "FlumeModel"]]]
 
 
 class FlumeModel(MutableMapping[str, ModelValue]):
@@ -65,19 +61,8 @@ class FlumeModel(MutableMapping[str, ModelValue]):
             self[key] = item
 
     def __setattr__(self, key: str, value: ModelValue) -> None:
-        model = type(self).nested.get(key)
-        if model is not None and value is not None:
-            if isinstance(value, list):
-                value = [
-                    (
-                        model(item)
-                        if isinstance(item, Mapping) and not isinstance(item, model)
-                        else item
-                    )
-                    for item in value
-                ]
-            elif isinstance(value, Mapping) and not isinstance(value, model):
-                value = model(value)
+        if model := type(self).nested.get(key):
+            value = modelize(value, model)
         if not key.startswith("_") and hasattr(type(self), key):
             descriptor = getattr(type(self), key)
             if isinstance(descriptor, property) and descriptor.fset is not None:
@@ -132,7 +117,7 @@ class FlumeModel(MutableMapping[str, ModelValue]):
             self[key] = default
         return self[key]
 
-    def __copy__(self: ModelT) -> ModelT:
+    def __copy__(self) -> Self:
         clone = type(self).__new__(type(self))
         clone.__dict__.update(self.__dict__)
         clone._present_fields = self._present_fields.copy()
@@ -166,21 +151,21 @@ class FlumeModel(MutableMapping[str, ModelValue]):
         return NotImplemented
 
     def to_dict(self) -> JSONDict:
-        return {key: _to_json(value) for key, value in self.items()}
+        result: JSONDict = {}
+        for key, value in self.items():
+            if isinstance(value, FlumeModel):
+                result[key] = value.to_dict()
+            elif isinstance(value, Sequence) and not isinstance(value, str):
+                result[key] = [
+                    item.to_dict() if isinstance(item, FlumeModel) else deepcopy(item)
+                    for item in value
+                ]
+            else:
+                result[key] = deepcopy(value)
+        return result
 
     def __repr__(self) -> str:
         return "{0}({1!r})".format(type(self).__name__, self.to_dict())
-
-
-def _to_json(value: ModelValue) -> JSONValue:
-    """Copy nested resources and containers into independent JSON values."""
-    if isinstance(value, FlumeModel):
-        return value.to_dict()
-    if isinstance(value, Mapping):
-        return {key: _to_json(item) for key, item in value.items()}
-    if isinstance(value, (str, int, float)) or value is None:
-        return value
-    return [_to_json(item) for item in value]
 
 
 class FlumeResponse(FlumeModel, Generic[ResponseT]):
@@ -225,7 +210,7 @@ class FlumeResponse(FlumeModel, Generic[ResponseT]):
                 object.__setattr__(self, status, self.get(http))
             elif http not in self:
                 object.__setattr__(self, http, self[status])
-        if model is not None and self.data is not None:
+        if model is not None and isinstance(self.data, (list, Mapping)):
             object.__setattr__(self, "data", modelize(self.get("data", []), model))
 
     @property
@@ -667,13 +652,6 @@ class NotificationUsageDetail(FlumeModel):
 
 class QueryResult(FlumeModel):
     """Query result whose keys are the caller-supplied request IDs."""
-
-    def samples(self, request_id: str) -> list["UsageSample"]:
-        """Read one request's samples while preserving raw query keys."""
-        rows = self.get(request_id, [])
-        if not isinstance(rows, list):
-            raise FlumeResponseError("Expected a list of usage samples")
-        return [_parse_resource(row, UsageSample) for row in rows]
 
 
 class UsageSummary(FlumeModel):
@@ -1286,37 +1264,19 @@ LocationProfiles.nested = {
 }
 
 
-@overload
-def modelize(value: Mapping[str, ModelValue], model: Type[ModelT]) -> ModelT: ...
-
-
-@overload
-def modelize(
-    value: list[Mapping[str, ModelValue]], model: Type[ModelT]
-) -> list[ModelT]: ...
-
-
-@overload
-def modelize(value: ModelValue, model: Type[ModelT]) -> ModelT | list[ModelT]: ...
-
-
-@overload
-def modelize(value: JSONValue, model: None) -> JSONValue: ...
-
-
-def modelize(value: ModelValue, model: Optional[Type[ModelT]]) -> ModelValue:
+def modelize(value: ModelValue, model: type[FlumeModel] | None) -> ModelValue:
     """Convert API data to one model or a list of models."""
     if model is None:
         return value
-
     if isinstance(value, list):
-        return [_parse_resource(item, model) for item in value]
-    return _parse_resource(value, model)
-
-
-def _parse_resource(item: ModelValue, model: type[ModelT]) -> ModelT:
-    if isinstance(item, model):
-        return item
-    if not isinstance(item, Mapping):
-        raise FlumeResponseError("Expected a Flume resource object")
-    return model(item)
+        return [
+            (
+                model(item)
+                if isinstance(item, Mapping) and not isinstance(item, model)
+                else item
+            )
+            for item in value
+        ]
+    if isinstance(value, Mapping) and not isinstance(value, model):
+        return model(value)
+    return value

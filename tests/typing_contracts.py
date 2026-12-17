@@ -9,11 +9,9 @@ from pyflumeng import (
     FlumeClient,
     FlumeModel,
     FlumeResponse,
-    QueryResult,
     Subscription,
     SubscriptionAlertInfo,
     UsageAlertQuery,
-    UsageSample,
 )
 from pyflumeng.types import JSONDict, JSONValue, ResourceId
 
@@ -35,9 +33,6 @@ def check_client(client: FlumeClient) -> None:
     assert_type(client.list_notifications(read=None)[0].read, bool)
 
 
-def check_models(
-    result: QueryResult, subscription: Subscription, query: UsageAlertQuery
-) -> None:
-    assert_type(result.samples("daily"), list[UsageSample])
+def check_models(subscription: Subscription, query: UsageAlertQuery) -> None:
     assert_type(subscription.alert_info, SubscriptionAlertInfo | str | None)
     assert_type(query.device_id, list[ResourceId])

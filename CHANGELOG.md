@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Type Personal API filters, transport options, paginated responses, token claims, and nested model values. Add `QueryResult.samples()` for typed custom query results.
+- Tighten typing for request options, paginated responses, token claims, and resource fields.
 - Support string and structured subscription targets, device IDs in alert queries, and both response status naming conventions.
 - Expose notification averages in the requested units. Only report gallons per minute for minute buckets with known units.
 - Report authentication throttling through `FlumeRateLimitError` and track quota headers during login and refresh.

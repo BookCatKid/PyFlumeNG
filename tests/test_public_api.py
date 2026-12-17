@@ -621,17 +621,6 @@ def test_personal_resource_shapes():
     alert = pyflumeng.UsageAlert(query={"device_id": ["meter"]})
     assert alert.query.device_id == ["meter"]
     assert pyflumeng.UsageAlertQuery().device_id == []
-    payload = {"samples": [{"value": 2.0, "types": {"SHOWER": 1.0}}]}
-    result = pyflumeng.QueryResult(payload)
-    assert result.samples("samples")[0].types == {"SHOWER": 1.0}
-    assert result.samples("missing") == []
-    assert result.to_dict() == payload
-
-
-@pytest.mark.parametrize("rows", [123, ["invalid"]])
-def test_invalid_query_samples(rows):
-    with pytest.raises(FlumeResponseError):
-        pyflumeng.QueryResult({"usage": rows}).samples("usage")
 
 
 @pytest.mark.parametrize(

@@ -3,9 +3,9 @@
 from datetime import time
 from enum import Enum, IntFlag
 from math import floor
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, Optional, Sequence
 
-from .types import JSONDict
+from .types import JSONDict, JSONList
 
 
 class NotificationPreference(IntFlag):
@@ -160,9 +160,9 @@ def _schedule_duration_minutes(start_time: str, end_time: str) -> float:
     return (end_seconds - start_seconds) / 60.0
 
 
-def _weekday_values(weekdays: Iterable[object]) -> List[str]:
+def _weekday_values(weekdays: Iterable[DoNotAlertWeekday | str]) -> JSONList:
     valid = {item.value for item in DoNotAlertWeekday}
-    result: List[str] = []
+    result: JSONList = []
     for item in weekdays:
         value = item.value if isinstance(item, DoNotAlertWeekday) else str(item).upper()
         if value not in valid:
@@ -178,7 +178,7 @@ def build_do_not_alert_schedule_payload(
     name: str,
     start_time: str,
     end_time: str,
-    weekdays: Sequence[object],
+    weekdays: Sequence[DoNotAlertWeekday | str],
     *,
     interval: int = 1,
     description: str = "",
@@ -192,7 +192,6 @@ def build_do_not_alert_schedule_payload(
     normalized_end = _normalize_time(end_time)
     if _schedule_duration_minutes(normalized_start, normalized_end) < 4:
         raise ValueError("end_time must be at least 4 minutes after start_time")
-    day_values = _weekday_values(weekdays)
 
     payload: JSONDict = {
         "name": name,
@@ -204,16 +203,16 @@ def build_do_not_alert_schedule_payload(
             "dtstart": "",
             "freq": "WEEKLY",
             "interval": int(interval),
-            "byweekday": [*day_values],
+            "byweekday": _weekday_values(weekdays),
             "byhour": 0,
             "byminute": 0,
             "bysecond": 0,
         },
     }
     if span_types:
-        values = [str(value) for value in span_types if str(value)]
+        values: JSONList = [value for value in span_types if value]
         if values:
-            payload["span_types"] = [*values]
+            payload["span_types"] = values
     return payload
 
 
@@ -235,12 +234,13 @@ def build_budget_payload(
     percentages = [float(item) for item in threshold_percentages]
     if any(item <= 0 or item > 100 for item in percentages):
         raise ValueError("threshold percentages must be greater than 0 and at most 100")
-    thresholds = [_portal_round(item * numeric_value / 100.0) for item in percentages]
     return {
         "name": name,
         "type": budget_type.value,
         "value": numeric_value,
-        "thresholds": [*thresholds],
+        "thresholds": [
+            _portal_round(item * numeric_value / 100.0) for item in percentages
+        ],
         "recur_multiplier": int(recur_multiplier),
     }
 

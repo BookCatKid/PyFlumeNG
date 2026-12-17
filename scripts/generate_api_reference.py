@@ -189,27 +189,6 @@ def generate() -> str:
         for name in names:
             lines.extend(_render_class(name, classes[name]))
 
-    lines.extend(
-        [
-            "## Request options and filters",
-            "",
-            "All keys are optional. Inherited options are listed under their base types.",
-            "",
-        ]
-    )
-    for name, node in _class_nodes(ROOT / "pyflumeng" / "types.py").items():
-        if not name.endswith(("Options", "Params", "Includes")):
-            continue
-        lines.extend([f"### `{name}`", ""])
-        parents = [
-            f"`{_expr(base)}`" for base in node.bases if _expr(base) != "TypedDict"
-        ]
-        if parents:
-            lines.extend(["Includes " + " and ".join(parents) + ".", ""])
-        for key, annotation in _model_fields(node):
-            lines.append(f"- `{key}: {annotation}`")
-        lines.append("")
-
     lines.extend(["## Portal semantic helpers", ""])
     semantics_path = ROOT / "pyflumeng" / "semantics.py"
     semantic_classes = _class_nodes(semantics_path)

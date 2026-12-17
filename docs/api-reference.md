@@ -61,8 +61,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `iter_pages(path: str, params: Optional[RequestParams], model: Type[ModelT]) -> Iterator[FlumeResponse[ModelT]]`
 - `iter_pages(path: str, params: Optional[RequestParams] = None) -> Iterator[FlumeResponse[FlumeModel]]`
 - `get_user() -> Optional[User]`
-- `list_devices(**params: Unpack[DeviceParams]) -> List[Device]`
-- `get_device(device_id: ResourceId, **params: Unpack[DeviceIncludes]) -> Optional[Device]`
+- `list_devices(**params: QueryParam) -> List[Device]`
+- `get_device(device_id: ResourceId, **params: QueryParam) -> Optional[Device]`
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Execute queries in batches supported by the Flume API.
 - `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
@@ -70,7 +70,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_usage_summary(device_id: ResourceId, device_tz: Optional[str] = None, *, scan_interval: timedelta = timedelta(minutes=5)) -> UsageSummary`
   Read seven water-usage totals in gallons using one device query.
 - `get_current_flow(device_id: ResourceId) -> Optional[CurrentFlow]`
-- `list_locations(**params: Unpack[LocationParams]) -> List[Location]`
+- `list_locations(**params: QueryParam) -> List[Location]`
 - `get_location_profiles() -> Optional[LocationProfiles]`
   Fetch the portal's appliance/profile metadata.
 - `get_location(location_id: ResourceId) -> Optional[Location]`
@@ -79,7 +79,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_user(payload: JSONDict) -> JSONValue`
 - `update_password(payload: JSONDict) -> JSONValue`
 - `update_email(payload: JSONDict) -> JSONValue`
-- `list_notifications(**params: Unpack[NotificationParams]) -> List[Notification]`
+- `list_notifications(**params: QueryParam) -> List[Notification]`
 - `get_notification(notification_id: ResourceId) -> Optional[Notification]`
   Return one notification by ID using the collection route.
 - `update_notification(notification_id: ResourceId, payload: JSONDict) -> JSONValue`
@@ -90,9 +90,9 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Build the portal's AVG re-query for a usage-alert notification.
 - `get_notification_usage_detail(notification: Union[Notification, ResourceId], units: str = 'GALLONS') -> Optional[NotificationUsageDetail]`
   Re-query one usage notification and return portal-style AVG detail.
-- `list_usage_alerts(**params: Unpack[AlertParams]) -> List[UsageAlert]`
-- `list_event_rules(device_id: ResourceId, **params: Unpack[PageParams]) -> List[UsageAlertRule]`
-- `list_usage_alert_rules(device_id: ResourceId, **params: Unpack[PageParams]) -> List[UsageAlertRule]`
+- `list_usage_alerts(**params: QueryParam) -> List[UsageAlert]`
+- `list_event_rules(device_id: ResourceId, **params: QueryParam) -> List[UsageAlertRule]`
+- `list_usage_alert_rules(device_id: ResourceId, **params: QueryParam) -> List[UsageAlertRule]`
 - `get_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId) -> Optional[UsageAlertRule]`
 - `create_usage_alert_rule(device_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `create_usage_alert_rule_configured(device_id: ResourceId, name: str, flow_rate: float, duration: int, *, notify_every: Optional[int] = None, active: bool = True, shutoff_active: Optional[bool] = None) -> JSONValue`
@@ -108,7 +108,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Return leak-status records, including subsequent pages.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId = 'active') -> Optional[Leak]`
   Fetch a leak, defaulting to the device's current leak status.
-- `list_budgets(device_id: ResourceId, **params: Unpack[PageParams]) -> List[Budget]`
+- `list_budgets(device_id: ResourceId, **params: QueryParam) -> List[Budget]`
 - `get_budget(device_id: ResourceId, budget_id: ResourceId) -> Optional[Budget]`
 - `create_budget(device_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `create_budget_configured(device_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONValue`
@@ -117,10 +117,10 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_budget_configured(device_id: ResourceId, budget_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONValue`
   Update a budget from user-facing portal percentage thresholds.
 - `delete_budget(device_id: ResourceId, budget_id: ResourceId) -> JSONValue`
-- `list_subscriptions(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
-- `list_notification_subscriptions(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
+- `list_subscriptions(**params: QueryParam) -> List[Subscription]`
+- `list_notification_subscriptions(**params: QueryParam) -> List[Subscription]`
   List ordinary (non-emergency) notification subscriptions.
-- `list_emergency_contacts(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
+- `list_emergency_contacts(**params: QueryParam) -> List[Subscription]`
   List emergency contacts modeled as location subscriptions.
 - `get_subscription(subscription_id: ResourceId) -> Optional[Subscription]`
 - `create_location_subscription(location_id: ResourceId, payload: JSONDict) -> JSONValue`
@@ -187,7 +187,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `list_insurers(**params: QueryParam) -> List[Insurer]`
 - `list_clients(**params: QueryParam) -> List[ApiClient]`
 - `create_client(payload: Optional[JSONDict] = None) -> JSONValue`
-- `list_contacts(**params: Unpack[ContactParams]) -> List[Contact]`
+- `list_contacts(**params: QueryParam) -> List[Contact]`
 - `raw_response(method: str, path: str, **kwargs: Unpack[RequestOptions]) -> Response`
   Call an endpoint and return the underlying Requests response.
 
@@ -202,94 +202,6 @@ Track a baseline and the latest server-advertised quota.
   Update values from standard Flume rate-limit headers.
 - `to_dict() -> Dict[str, Optional[Union[int, str]]]`
   Return serializable rate-limit state.
-
-## Request options and filters
-
-All keys are optional. Inherited options are listed under their base types.
-
-### `PageParams`
-
-- `limit: int`
-- `offset: int`
-- `sort_field: str`
-- `sort_direction: Literal['ASC', 'DESC', 'asc', 'desc']`
-
-### `DeviceIncludes`
-
-- `user: bool`
-- `location: bool`
-
-### `DeviceParams`
-
-Includes `PageParams` and `DeviceIncludes`.
-
-- `list_shared: bool`
-- `primary_location: bool`
-- `location_id: ResourceId`
-- `type: int`
-
-### `LocationParams`
-
-Includes `PageParams`.
-
-- `list_shared: bool`
-
-### `NotificationParams`
-
-Includes `PageParams`.
-
-- `device_id: ResourceId`
-- `location_id: ResourceId`
-- `type: int`
-- `types: int`
-- `read: bool | None`
-
-### `AlertParams`
-
-Includes `PageParams`.
-
-- `device_id: ResourceId`
-- `flume_leak: bool`
-
-### `SubscriptionParams`
-
-Includes `PageParams`.
-
-- `alert_type: str`
-- `notification_types: int`
-- `notification_type: int`
-- `device_id: ResourceId`
-- `device_type: int`
-- `location_id: ResourceId`
-
-### `ContactParams`
-
-Includes `PageParams`.
-
-- `type: str`
-- `category: str`
-
-### `TransportOptions`
-
-- `headers: Mapping[str, str | bytes] | None`
-- `timeout: float | tuple[float | None, float | None] | None`
-- `cookies: RequestsCookieJar | MutableMapping[str, str] | None`
-- `files: Mapping[str, FileSpec] | Iterable[tuple[str, FileSpec]] | None`
-- `auth: tuple[str, str] | Callable[[PreparedRequest], PreparedRequest] | None`
-- `allow_redirects: bool`
-- `proxies: MutableMapping[str, str] | None`
-- `hooks: Mapping[str, ResponseHook | Iterable[ResponseHook]] | None`
-- `stream: bool | None`
-- `verify: bool | str | None`
-- `cert: str | tuple[str, str] | None`
-
-### `RequestOptions`
-
-Includes `TransportOptions`.
-
-- `params: RequestParams | None`
-- `json: JSONValue`
-- `data: RequestBody | None`
 
 ## Portal semantic helpers
 
@@ -340,7 +252,7 @@ Budget recurrence types exposed by the customer portal.
   Build a portal-valid usage-alert rule payload.
 - `build_smart_leak_rule_payload(duration: int, *, notify_every: int = 0, active: bool = True) -> JSONDict`
   Build only the fields the portal edits on its built-in Smart Leak rule.
-- `build_do_not_alert_schedule_payload(name: str, start_time: str, end_time: str, weekdays: Sequence[object], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONDict`
+- `build_do_not_alert_schedule_payload(name: str, start_time: str, end_time: str, weekdays: Sequence[DoNotAlertWeekday | str], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONDict`
   Build the weekly schedule object submitted by the portal form.
 - `build_budget_payload(name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONDict`
   Build a budget payload using the portal's percentage-to-usage conversion.
