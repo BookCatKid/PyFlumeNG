@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 (unreleased)
+## 1.0.1 (2026-12-17)
 
 **1.0.1 is the first supported PyFlumeNG 1.x release.** It replaces 1.0.0 as the starting point for public API compatibility. Most upgrades involve renaming calls, but some imports, defaults, and return types changed.
 
