@@ -4,7 +4,7 @@
 
 **1.0.1 is the first supported PyFlumeNG 1.x release.** It replaces 1.0.0 as the starting point for public API compatibility. Most upgrades involve renaming calls, but some imports, defaults, and return types changed.
 
-See [Upgrading from PyFlumeNG 1.0.0](docs/migrating-from-pyflume.md#upgrading-from-pyflumeng-100) or [Migrating from PyFlume](docs/migrating-from-pyflume.md).
+See [Migrating from PyFlume](docs/migrating-from-pyflume.md).
 
 - Use the canonical `PersonalAuth`, `PortalAuth`, and `FlumeClient` APIs. Remove redundant Portal-prefixed aliases and legacy device, leak, notification, and usage-alert helper classes.
 - Replace `FlumeData` with `get_usage_summary()` for common totals, `get_usage_history()` for samples, or `query()` for custom requests.

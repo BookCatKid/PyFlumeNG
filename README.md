@@ -6,7 +6,7 @@ Typed, synchronous Python client for Flume water monitors, supporting both the d
 pip install PyFlumeNG
 ```
 
-Upgrading from 1.0.0? See the [1.0.1 migration guide](docs/migrating-from-pyflume.md#upgrading-from-pyflumeng-100) for changes to the public API.
+Moving from `pyflume`? See [Migrating from PyFlume](docs/migrating-from-pyflume.md).
 
 ## Getting started
 
