@@ -212,8 +212,7 @@ Known notification-subscription bits used by the current portal.
 | `USAGE_ALERT` | `1` |
 | `BUDGET` | `2` |
 | `GENERAL` | `4` |
-| `CONNECTION` | `8` |
-| `HEARTBEAT` | `CONNECTION` |
+| `HEARTBEAT` | `8` |
 | `BATTERY` | `16` |
 | `DEVICE_MOVED` | `32` |
 

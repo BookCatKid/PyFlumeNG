@@ -14,8 +14,7 @@ class NotificationPreference(IntFlag):
     USAGE_ALERT = 1
     BUDGET = 2
     GENERAL = 4
-    CONNECTION = 8
-    HEARTBEAT = CONNECTION  # Personal API name for the same bit.
+    HEARTBEAT = 8
     BATTERY = 16
     DEVICE_MOVED = 32
 

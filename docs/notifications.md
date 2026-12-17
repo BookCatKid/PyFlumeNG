@@ -15,9 +15,9 @@ The client follows every page. Use `iter_pages()` if you need page-by-page proce
 ## Notification preferences
 
 Portal notification subscriptions store their enabled categories in one integer
-bitmask. `NotificationPreference` names the bits currently present in the web
-portal: Usage Alert (`1`), Budget (`2`), General (`4`), Connection (`8`, also called `HEARTBEAT` in the [Personal API](https://flumetech.readme.io/docs/notification-constants)),
-Battery (`16`), and Device Moved (`32`). A live subscription used mask `127`,
+bitmask. `NotificationPreference` uses the [Personal API names](https://flumetech.readme.io/docs/notification-constants)
+for Usage Alert (`1`), Budget (`2`), General (`4`), Heartbeat (`8`), and
+Battery (`16`). The portal also uses Device Moved (`32`). A live subscription used mask `127`,
 which includes an additional currently unnamed bit `64`. PyFlumeNG therefore
 never reconstructs the whole mask from the known enum.
 
