@@ -544,15 +544,15 @@ class FlumeClient:
         now_utc = datetime.now(timezone.utc).replace(second=0, microsecond=0)
         now = now_utc.astimezone(zone)
         today = now.replace(hour=0, minute=0)
-        # Flume sums entire buckets, including the first partial hour or day.
+        # Match PyFlume for longer windows. Flume caps MIN queries at 1,440 points.
         windows = {
             "current_interval": ("MIN", (now_utc - scan_interval).astimezone(zone)),
             "today": ("DAY", today),
             "week_to_date": ("DAY", today - timedelta(days=today.weekday())),
             "month_to_date": ("MON", today.replace(day=1)),
             "last_60_min": ("MIN", (now_utc - timedelta(hours=1)).astimezone(zone)),
-            "last_24_hrs": ("MIN", (now_utc - timedelta(days=1)).astimezone(zone)),
-            "last_30_days": ("MIN", (now_utc - timedelta(days=30)).astimezone(zone)),
+            "last_24_hrs": ("HR", (now_utc - timedelta(days=1)).astimezone(zone)),
+            "last_30_days": ("DAY", (now_utc - timedelta(days=30)).astimezone(zone)),
         }
         queries: List[JSONValue] = []
         until = now.strftime("%Y-%m-%d %H:%M:%S")

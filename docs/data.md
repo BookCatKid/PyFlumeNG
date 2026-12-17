@@ -34,8 +34,9 @@ print(summary.today, summary.week_to_date, summary.last_30_days)
 
 `current_interval` measures gallons used in the last five complete minutes by default.
 Set `scan_interval` to a positive `timedelta` in whole minutes to change that window.
-Rolling totals use minute buckets so a request at 15:37 starts the 24-hour
-window at 15:37 the previous day when the UTC offset is unchanged.
+Like PyFlume, the client uses hourly buckets for `last_24_hrs` and daily
+buckets for `last_30_days`. Flume includes the entire first bucket, so these
+totals can include usage from before the requested start time.
 
 A field is `None` if Flume returns zero or multiple samples. The client also
 returns `None` for a window whose local end time equals or precedes its start.

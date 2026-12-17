@@ -209,8 +209,8 @@ def test_usage_summary_uses_pyflume_windows_in_one_query(
         "week_to_date": ("DAY", "2026-11-30 00:00:00"),
         "month_to_date": ("MON", "2026-12-01 00:00:00"),
         "last_60_min": ("MIN", "2026-12-06 14:37:00"),
-        "last_24_hrs": ("MIN", "2026-12-05 15:37:00"),
-        "last_30_days": ("MIN", "2026-11-06 15:37:00"),
+        "last_24_hrs": ("HR", "2026-12-05 15:37:00"),
+        "last_30_days": ("DAY", "2026-11-06 15:37:00"),
     }
     queries = requests_mock.last_request.json()["queries"]
     assert requests_mock.call_count == 1
