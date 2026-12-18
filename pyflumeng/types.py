@@ -83,7 +83,24 @@ class LeakParams(PageParams, total=False):
     read: bool
 
 
+class LeakHistoryParams(PageParams, total=False):
+    type: Literal[
+        "LEAK",
+        "PINHOLE",
+        "BURST_PIPE",
+        "TOILET",
+        "IRRIGATION",
+        "POOL",
+        "WATER_HEATER",
+        "WATER_LEFT_ON",
+        "OTHER",
+        "UNKNOWN",
+    ]
+    active: bool
+
+
 class LocationParams(PageParams, total=False):
+    status_messages: bool
     profile: bool
     list_shared: bool
 

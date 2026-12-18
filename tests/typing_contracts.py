@@ -7,12 +7,19 @@ from typing import assert_type
 from pyflumeng import (
     BudgetPeriod,
     Device,
+    DeviceProblem,
     FlumeClient,
     FlumeModel,
     FlumeResponse,
     Integration,
     IntegrationInfo,
     Leak,
+    LeakCategory,
+    LeakEvent,
+    LeakFinder,
+    LeakQuery,
+    MeterDefinition,
+    OrientationStatus,
     Subscription,
     SubscriptionAlertInfo,
     UsageAlert,
@@ -58,6 +65,24 @@ def check_client(client: FlumeClient) -> None:
     assert_type(
         client.list_integrations("meter", type="SHUTOFF_VALVE"), list[Integration]
     )
+    assert_type(client.get_latest_leak("d"), Leak | None)
+    history = client.list_leak_history("d", active=False, type="LEAK")
+    assert_type(history, list[Leak])
+    assert_type(history[0].whole_query, LeakQuery | None)
+    assert_type(history[0].leak_events, list[LeakEvent])
+    assert_type(client.get_leak_finder(1), LeakFinder | None)
+    assert_type(client.list_leak_categories(1), list[LeakCategory])
+    assert_type(
+        client.list_location_subscriptions(1, emergency_contact=True),
+        list[Subscription],
+    )
+    assert_type(
+        client.list_locations(status_messages=True)[0].status_messages,
+        list[DeviceProblem],
+    )
+    assert_type(client.list_meter_brands(), list[str])
+    assert_type(client.list_meter_definitions("brand", "size"), list[MeterDefinition])
+    assert_type(client.get_orientation_status("d"), OrientationStatus | None)
     assert_type(client.list_leaks("meter", read=False), list[Leak])
     valve = client.list_shutoff_integrations("meter")[0]
     assert_type(valve.info, IntegrationInfo | None)

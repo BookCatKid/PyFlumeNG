@@ -41,23 +41,33 @@ from .models import (
     AccuracyResult,
     ApiClient,
     Budget,
+    CompatibilityCheck,
     Contact,
     CurrentFlow,
+    DataTransferStatus,
     Device,
     DoNotAlertSchedule,
     FlumeModel,
     FlumeResponse,
     Insurer,
     Integration,
+    IntegrationProduct,
     Leak,
+    LeakCategory,
+    LeakFinder,
     Location,
     LocationAccess,
+    LocationOrder,
     LocationProfiles,
+    MeterDefinition,
     Notification,
     NotificationUsageDetail,
+    OrientationStatus,
     ProService,
+    PublicUrl,
     PurchaseOption,
     QueryResult,
+    ReferralSummary,
     Span,
     SpanType,
     Subscription,
@@ -104,6 +114,7 @@ from .types import (
     IntegrationParams,
     JSONDict,
     JSONValue,
+    LeakHistoryParams,
     LeakParams,
     LocationAccessPayload,
     LocationParams,
@@ -878,6 +889,26 @@ class FlumeClient:
     def list_locations(self, **params: Unpack[LocationParams]) -> List[Location]:
         return self.list_all(self._user_path("/locations"), params, Location)
 
+    def get_location_order(self, location_id: ResourceId) -> LocationOrder | None:
+        """Look up the order associated with this installation."""
+        return self.data_one(
+            "GET", self._user_path(f"/locations/{location_id}/order"), LocationOrder
+        )
+
+    def get_referrals(self) -> ReferralSummary | None:
+        """Read monthly and lifetime referral counts and sharing links."""
+        return self.data_one("GET", self._user_path("/referrals"), ReferralSummary)
+
+    def get_data_transfer_status(
+        self, location_id: ResourceId, job_id: str
+    ) -> DataTransferStatus | None:
+        """Read progress for an existing transfer without starting a new one."""
+        return self.data_one(
+            "GET",
+            self._user_path(f"/locations/{location_id}/data-transfer/{job_id}"),
+            DataTransferStatus,
+        )
+
     def get_location_profiles(self) -> Optional[LocationProfiles]:
         """Fetch the portal's appliance/profile metadata."""
         return self.data_one("GET", "/location-profiles", LocationProfiles)
@@ -1223,6 +1254,39 @@ class FlumeClient:
             Leak,
         )
 
+    def list_leak_history(
+        self, device_id: ResourceId, **params: Unpack[LeakHistoryParams]
+    ) -> list[Leak]:
+        """Read all leak events, newest first. Limit sets the page size."""
+        params.setdefault("sort_field", "start_datetime")
+        params.setdefault("sort_direction", "DESC")
+        return self.list_all(
+            self._user_path(f"/devices/{device_id}/leaks"), params, Leak
+        )
+
+    def get_latest_leak(self, device_id: ResourceId) -> Leak | None:
+        """Fetch the dashboard's most recent leak, including ended leaks."""
+        return self.data_one(
+            "GET",
+            self._user_path(f"/devices/{device_id}/leaks"),
+            Leak,
+            params={"limit": 1, "sort_field": "id", "sort_direction": "DESC"},
+        )
+
+    def get_leak_finder(self, location_id: ResourceId) -> LeakFinder | None:
+        """Read the initial checks and grouped troubleshooting guides."""
+        return self.data_one(
+            "GET", self._user_path(f"/locations/{location_id}/leak-finder"), LeakFinder
+        )
+
+    def list_leak_categories(self, location_id: ResourceId) -> list[LeakCategory]:
+        """Read the flat category catalog, including IDs and precheck flags."""
+        return self.list_all(
+            self._user_path(f"/locations/{location_id}/leak-finder"),
+            {"as_list": True},
+            LeakCategory,
+        )
+
     def get_leak(
         self, device_id: ResourceId, leak_id: ResourceId = "active"
     ) -> Optional[Leak]:
@@ -1260,9 +1324,11 @@ class FlumeClient:
             return None
         return self.get_leak(notification.device_id, extra.leak_id)
 
-    def get_leak_usage(self, leak: Leak, units: Units = "GALLONS") -> list[UsageSample]:
-        """Load an event's recent usage chart in the window supplied by Flume."""
-        window = leak.recent_usage_query
+    def get_leak_usage(
+        self, leak: Leak, units: Units = "GALLONS", *, whole: bool = False
+    ) -> list[UsageSample]:
+        """Load the recent chart or the entire event using Flume’s query window."""
+        window = leak.whole_query if whole else leak.recent_usage_query
         if window is None:
             return []
         if (
@@ -1379,6 +1445,16 @@ class FlumeClient:
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         return self.list_all(self._user_path("/subscriptions"), params, Subscription)
+
+    def list_location_subscriptions(
+        self, location_id: ResourceId, *, emergency_contact: bool = False
+    ) -> list[Subscription]:
+        """Read either regular subscriptions or emergency contacts for one location."""
+        return self.list_all(
+            self._user_path(f"/locations/{location_id}/subscriptions"),
+            {"emergency_contact": emergency_contact},
+            Subscription,
+        )
 
     def list_notification_subscriptions(
         self, **params: Unpack[SubscriptionParams]
@@ -1774,6 +1850,12 @@ class FlumeClient:
         """Pass the shared user’s user_id as access_id, not the access row id."""
         return self.revoke_location_access(location_id, access_id)
 
+    def list_integration_products(self, name: str) -> list[IntegrationProduct]:
+        """Look up integration setup links by product name, such as YoLink Valve."""
+        return self.list_all(
+            "/integration-products", {"name": name}, IntegrationProduct
+        )
+
     def list_integrations(
         self, device_id: ResourceId, **params: Unpack[IntegrationParams]
     ) -> List[Integration]:
@@ -1910,6 +1992,10 @@ class FlumeClient:
                 raise ValueError("This classification cannot be used for relabeling")
             span_type = span_type.name
         return self.update_span(device_id, span_id, {"type": span_type})
+
+    def list_all_span_types(self) -> list[SpanType]:
+        """Read the global catalog, including types unavailable at a location."""
+        return self.list_all("/span-types", model=SpanType)
 
     def list_span_types(
         self, location_id: ResourceId, **params: Unpack[PageParams]
@@ -2074,6 +2160,44 @@ class FlumeClient:
             json=payload,
         )
 
+    def list_meter_brands(self) -> list[str]:
+        """List brands accepted by the meter compatibility checker."""
+        brands = self.data("GET", "/meter-brands")
+        if not isinstance(brands, list):
+            raise FlumeResponseError("Expected a list of meter brands")
+        result: list[str] = []
+        for brand in brands:
+            if not isinstance(brand, str):
+                raise FlumeResponseError("Expected a meter brand name")
+            result.append(brand)
+        return result
+
+    def list_meter_definitions(
+        self, brand: str, size: str | None = None
+    ) -> list[MeterDefinition]:
+        """Look up compatible models, including meters without size information."""
+        return self.list_all(
+            "/meter-definitions",
+            {"brand": brand, "size": size, "check_no_size": True},
+            MeterDefinition,
+        )
+
+    def get_orientation_status(self, device_id: ResourceId) -> OrientationStatus | None:
+        """Read installation status without initiating sensor orientation."""
+        return self.data_one(
+            "GET", self._user_path(f"/devices/{device_id}/orient"), OrientationStatus
+        )
+
+    def get_compatibility_check(
+        self, location_id: ResourceId
+    ) -> CompatibilityCheck | None:
+        """Check whether Flume recommends running the meter compatibility checker."""
+        return self.data_one(
+            "GET",
+            self._user_path(f"/locations/{location_id}/check-compatibility"),
+            CompatibilityCheck,
+        )
+
     def list_meter_accuracy(self, device_id: ResourceId) -> List[AccuracyResult]:
         results = self.data(
             "GET",
@@ -2168,6 +2292,10 @@ class FlumeClient:
             params,
             PurchaseOption,
         )
+
+    def list_public_urls(self) -> list[PublicUrl]:
+        """Read named links from the Flume mobile catalog."""
+        return self.list_all("/urls", model=PublicUrl)
 
     def list_pro_services(self, **params: Unpack[PageParams]) -> List[ProService]:
         return self.list_all("/pro-services", params, ProService)

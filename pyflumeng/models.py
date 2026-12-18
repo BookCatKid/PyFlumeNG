@@ -403,6 +403,74 @@ class LocationProfile(FlumeModel):
     }
 
 
+class LocationOrder(FlumeModel):
+    """Order details, when Flume can match an installation to an order."""
+
+    order_found: bool
+    order_email_address: str | None
+    order_number: int | None
+    order_refund_amount: float | None
+    order_shipping_address: str | None
+
+    defaults = {
+        "order_found": False,
+        "order_email_address": None,
+        "order_number": None,
+        "order_refund_amount": None,
+        "order_shipping_address": None,
+    }
+
+
+class ReferralSummary(FlumeModel):
+    """Referral totals and links for the signed-in user."""
+
+    referral_count: int
+    monthly_referral_count: int
+    share_url: str | None
+    growsurf_url: str | None
+    help_article: str | None
+
+    defaults = {
+        "referral_count": 0,
+        "monthly_referral_count": 0,
+        "share_url": None,
+        "growsurf_url": None,
+        "help_article": None,
+    }
+
+
+class DataTransferStatus(FlumeModel):
+    """Progress of an existing location data transfer."""
+
+    id: str | None
+    status: str | None
+    time_remaining: float | None
+    time_remaining_string: str | None
+
+    defaults = {
+        "id": None,
+        "status": None,
+        "time_remaining": None,
+        "time_remaining_string": None,
+    }
+
+
+class DeviceProblem(FlumeModel):
+    """Location status message for the dashboard."""
+
+    problem: str | None
+    severity: str | None
+    message: str | None
+    link: str | None
+
+    defaults = {
+        "problem": None,
+        "severity": None,
+        "message": None,
+        "link": None,
+    }
+
+
 class Location(FlumeModel):
     """Flume location/home resource."""
 
@@ -428,8 +496,10 @@ class Location(FlumeModel):
     has_irrigation: bool
     has_pool: bool
     profile: Optional[LocationProfile]
+    status_messages: list[DeviceProblem]
 
     defaults = {
+        "status_messages": [],
         "id": None,
         "user_id": None,
         "name": "",
@@ -454,6 +524,7 @@ class Location(FlumeModel):
         "profile": None,
     }
     nested = {
+        "status_messages": DeviceProblem,
         "coords": Coordinates,
         "geo": Coordinates,
         "features": LocationFeatures,
@@ -837,6 +908,32 @@ class UsageAlertSchedule(FlumeModel):
     }
 
 
+class ExpectedUsageConfig(FlumeModel):
+    """Expected water usage anchored to a previous leak."""
+
+    anchor_category: str | None
+    anchor_start_datetime: str | None
+    created_datetime: str | None
+    updated_datetime: str | None
+    origin: str | None
+    anchor_gpm: float | None
+    anchor_leak_id: int | None
+    duration_backstop: int
+    enabled: bool
+
+    defaults = {
+        "anchor_category": None,
+        "anchor_start_datetime": None,
+        "created_datetime": None,
+        "updated_datetime": None,
+        "origin": None,
+        "anchor_gpm": None,
+        "anchor_leak_id": None,
+        "duration_backstop": 0,
+        "enabled": False,
+    }
+
+
 class UsageAlertRule(FlumeModel):
     """Portal usage-alert rule, including portal-derived display helpers."""
 
@@ -851,7 +948,7 @@ class UsageAlertRule(FlumeModel):
     notification_type: Optional[str]
     shutoff_config: Optional[ShutoffConfig]
     schedules: List[UsageAlertSchedule]
-    expected_usage_config: JSONValue
+    expected_usage_config: ExpectedUsageConfig | None
     descHTML: str
     notifyHTML: str
 
@@ -874,6 +971,7 @@ class UsageAlertRule(FlumeModel):
     nested = {
         "shutoff_config": ShutoffConfig,
         "schedules": UsageAlertSchedule,
+        "expected_usage_config": ExpectedUsageConfig,
     }
 
     @property
@@ -1226,6 +1324,84 @@ class Span(FlumeModel):
 Span.nested = {"data": SpanDataPoint}
 
 
+class MeterDefinition(FlumeModel):
+    """Meter model and compatibility for a brand and size."""
+
+    id: int | None
+    brand: str | None
+    size: str | None
+    model: str | None
+    compatibility: str | None
+    available_multipliers: str | None
+    message: str | None
+    url: str | None
+
+    defaults = {
+        "id": None,
+        "brand": None,
+        "size": None,
+        "model": None,
+        "compatibility": None,
+        "available_multipliers": None,
+        "message": None,
+        "url": None,
+    }
+
+
+class OrientationStatus(FlumeModel):
+    """Sensor orientation and any installation guidance."""
+
+    oriented: str | None
+    reason: str | None
+    image: str | None
+
+    defaults = {
+        "oriented": None,
+        "reason": None,
+        "image": None,
+    }
+
+
+class IntegrationProduct(FlumeModel):
+    """Available integration and its setup links."""
+
+    id: int | None
+    name: str | None
+    type: str | None
+    authorize_url: str | None
+    purchase_url: str | None
+
+    defaults = {
+        "id": None,
+        "name": None,
+        "type": None,
+        "authorize_url": None,
+        "purchase_url": None,
+    }
+
+
+class PublicUrl(FlumeModel):
+    """Named link published by Flume."""
+
+    name: str | None
+    url: str | None
+
+    defaults = {
+        "name": None,
+        "url": None,
+    }
+
+
+class CompatibilityCheck(FlumeModel):
+    """Whether to show the meter compatibility checker."""
+
+    check_compatibility: bool
+
+    defaults = {
+        "check_compatibility": False,
+    }
+
+
 class SpanType(FlumeModel):
     """Available span classification metadata."""
 
@@ -1234,8 +1410,18 @@ class SpanType(FlumeModel):
     labeled_as: str
     can_relabel: bool
     can_view: bool
+    id: int | None
+    value: int | None
+    profile_name: str | None
+    data_format: str | None
+    subtypes: str | None
 
     defaults = {
+        "id": None,
+        "value": None,
+        "profile_name": None,
+        "data_format": None,
+        "subtypes": None,
         "name": "",
         "display_name": "",
         "labeled_as": "",
@@ -1294,6 +1480,117 @@ class UsageBreakdown(FlumeModel):
         )
 
 
+class LeakCategory(FlumeModel):
+    """Leak investigation guide and repair resources."""
+
+    id: int | None
+    leak_category: str | None
+    display_name: str | None
+    type: str | None
+    header: str | None
+    subheader: str | None
+    image_url: str | None
+    guide_url: str | None
+    repair_tips_url: str | None
+    is_precheck: bool | None
+    force_category: bool | None
+
+    defaults = {
+        "id": None,
+        "leak_category": None,
+        "display_name": None,
+        "type": None,
+        "header": None,
+        "subheader": None,
+        "image_url": None,
+        "guide_url": None,
+        "repair_tips_url": None,
+        "is_precheck": None,
+        "force_category": None,
+    }
+
+
+class LeakCategoryGroups(FlumeModel):
+    """Leak guides grouped by source."""
+
+    indoor: list[LeakCategory]
+    outdoor: list[LeakCategory]
+    other: list[LeakCategory]
+
+    defaults = {
+        "indoor": [],
+        "outdoor": [],
+        "other": [],
+    }
+    nested = {
+        "indoor": LeakCategory,
+        "outdoor": LeakCategory,
+        "other": LeakCategory,
+    }
+
+
+class LeakFinder(FlumeModel):
+    """Initial checks and categorized guides for a location."""
+
+    precheck_categories: list[LeakCategory]
+    general_categories: LeakCategoryGroups | None
+
+    defaults = {
+        "precheck_categories": [],
+        "general_categories": None,
+    }
+    nested = {
+        "precheck_categories": LeakCategory,
+        "general_categories": LeakCategoryGroups,
+    }
+
+
+class LeakFeedback(FlumeModel):
+    """Answers from the leak investigation questionnaire."""
+
+    category: str | None
+    classification: str | None
+    discovery_time: str | None
+    feedback: str | None
+    flume_assisted: str | None
+    is_damaging: str | None
+    needs_plumber: str | None
+    is_helpful: bool | None
+
+    defaults = {
+        "category": None,
+        "classification": None,
+        "discovery_time": None,
+        "feedback": None,
+        "flume_assisted": None,
+        "is_damaging": None,
+        "needs_plumber": None,
+        "is_helpful": None,
+    }
+
+
+class LeakEvent(FlumeModel):
+    """One interval within a leak report."""
+
+    id: int | None
+    start_datetime: str | None
+    end_datetime: str | None
+    gallons: str | float | None
+    gpm: str | float | None
+    total_gallons: str | float | None
+    total_gpm: str | float | None
+
+    defaults = {
+        "id": None,
+        "start_datetime": None,
+        "end_datetime": None,
+        "gallons": None,
+        "gpm": None,
+        "total_gallons": None,
+        "total_gpm": None,
+    }
+
+
 class LeakQuery(FlumeModel):
     """Graph window supplied with a leak event."""
 
@@ -1302,8 +1599,10 @@ class LeakQuery(FlumeModel):
     bucket: Bucket | None
     group_multiplier: int
     tz: str | None
+    request_id: str | None
 
     defaults = {
+        "request_id": None,
         "since_datetime": "",
         "until_datetime": "",
         "bucket": None,
@@ -1326,8 +1625,28 @@ class Leak(FlumeModel):
     recent_usage_query: LeakQuery | None
     expected_usage_config_enabled: bool
     suppressed: bool
+    type: str | None
+    version: str | None
+    feedback_status: str | None
+    event_rule_id: int | None
+    bucket_count: int | None
+    gallons: str | float | None
+    gpm: str | float | None
+    feedback: LeakFeedback | None
+    whole_query: LeakQuery | None
+    leak_events: list[LeakEvent]
 
     defaults = {
+        "type": None,
+        "version": None,
+        "feedback_status": None,
+        "event_rule_id": None,
+        "bucket_count": None,
+        "gallons": None,
+        "gpm": None,
+        "feedback": None,
+        "whole_query": None,
+        "leak_events": [],
         "id": None,
         "leak_id": None,
         "device_id": None,
@@ -1340,7 +1659,12 @@ class Leak(FlumeModel):
         "expected_usage_config_enabled": False,
         "suppressed": False,
     }
-    nested = {"recent_usage_query": LeakQuery}
+    nested = {
+        "feedback": LeakFeedback,
+        "whole_query": LeakQuery,
+        "leak_events": LeakEvent,
+        "recent_usage_query": LeakQuery,
+    }
 
     @property
     def active(self) -> bool:
