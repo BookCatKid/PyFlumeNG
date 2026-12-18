@@ -68,4 +68,4 @@ Personal API tokens have narrower scopes. Known portal-only mutations raise `Flu
 
 Login, token refresh, and resource requests raise `FlumeRateLimitError` on
 HTTP 429. Read `exc.retry_after` for the server's retry interval when supplied.
-Authentication responses also update the shared rate-limit state.
+Authentication responses also update the shared rate-limit state. Use `client.rate_limit.to_dict()` to read all quota fields in one consistent snapshot.
