@@ -109,6 +109,12 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Return leak-status records, including subsequent pages.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId = 'active') -> Optional[Leak]`
   Fetch a leak, defaulting to the device's current leak status.
+- `get_active_leak(device_id: ResourceId) -> Leak | None`
+  Resolve the active status to the event shown on the dashboard.
+- `get_notification_leak(notification: Notification) -> Leak | None`
+  Open the exact leak linked by a smart alert, including completed events.
+- `get_leak_usage(leak: Leak, units: Units = 'GALLONS') -> list[UsageSample]`
+  Load an event's recent usage chart in the window supplied by Flume.
 - `list_budgets(device_id: ResourceId, **params: Unpack[PageParams]) -> List[Budget]`
 - `get_budget(device_id: ResourceId, budget_id: ResourceId) -> Optional[Budget]`
 - `create_budget(device_id: ResourceId, payload: BudgetPayload) -> JSONValue`
@@ -467,6 +473,7 @@ Known fields in the portal notification ``extra`` object.
 | Field | Type |
 | --- | --- |
 | `advanced_low_flow` | `bool` |
+| `leak_id` | `ResourceId | None` |
 | `budget_start` | `Optional[str]` |
 | `budget_type` | `Optional[str]` |
 | `event_rule_name` | `Optional[str]` |
@@ -774,16 +781,33 @@ Dashboard-ready usage totals aggregated from classified spans.
 | `total_usage` | `float` |
 | `categories` | `List[UsageBreakdownCategory]` |
 
-### `Leak`
+### `LeakQuery`
 
-Leak status or leak event.
+Graph window supplied with a leak event.
 
 | Field | Type |
 | --- | --- |
-| `id` | `Optional[ResourceId]` |
-| `device_id` | `Optional[ResourceId]` |
-| `active` | `bool` |
-| `created_datetime` | `Optional[str]` |
+| `since_datetime` | `str` |
+| `until_datetime` | `str` |
+| `bucket` | `Bucket | None` |
+| `group_multiplier` | `int` |
+| `tz` | `str | None` |
+
+### `Leak`
+
+Current status or an individual smart leak event.
+
+| Field | Type |
+| --- | --- |
+| `id` | `ResourceId | None` |
+| `leak_id` | `ResourceId | None` |
+| `device_id` | `ResourceId | None` |
+| `created_datetime` | `str | None` |
+| `start_datetime` | `str | None` |
+| `end_datetime` | `str | None` |
+| `total_gpm` | `str | float | None` |
+| `total_gallons` | `str | float | None` |
+| `recent_usage_query` | `LeakQuery | None` |
 | `expected_usage_config_enabled` | `bool` |
 | `suppressed` | `bool` |
 

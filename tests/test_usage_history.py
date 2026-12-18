@@ -59,7 +59,7 @@ def test_usage_history_groups_samples_and_appliance_types(requests_mock, portal)
                 "group_multiplier": 30,
                 "units": "GALLONS",
                 "sort_direction": "DESC",
-                "types": ["ALL", "IRRIGATION"],
+                "types": ["all", "irrigation"] if portal else ["ALL", "IRRIGATION"],
             }
         ]
     }
