@@ -6,6 +6,7 @@ from typing import (
     List,
     Literal,
     Mapping,
+    NotRequired,
     Protocol,
     TypedDict,
     Union,
@@ -94,6 +95,157 @@ class ContactParams(PageParams, total=False):
     category: str
 
 
+class LocationFeaturesPayload(TypedDict):
+    disaggregation: Literal["ENABLED", "DISABLED"]
+
+
+class LocationPayload(TypedDict, total=False):
+    name: str
+    primary_location: bool
+    address: str
+    address_2: str | None
+    city: str
+    state: str
+    postal_code: str
+    building_type: str | None
+    insurer_id: ResourceId | None
+    away_mode: bool
+    features: LocationFeaturesPayload
+
+
+class UserPayload(TypedDict, total=False):
+    id: ResourceId
+    first_name: str
+    last_name: str
+
+
+class PasswordPayload(TypedDict):
+    id: NotRequired[ResourceId]
+    old_password: str
+    password: str
+
+
+class EmailPayload(TypedDict):
+    email_address: str
+    password: str
+
+
+class NotificationPayload(TypedDict):
+    read: bool
+
+
+class ShutoffConfigPayload(TypedDict):
+    active: bool
+
+
+class UsageAlertRulePayload(TypedDict, total=False):
+    name: str
+    active: bool
+    duration: int
+    notify_every: int
+    advanced_low_flow: bool
+    flow_rate: float
+    shutoff_config: ShutoffConfigPayload
+
+
+class BudgetPayload(TypedDict, total=False):
+    name: str
+    type: Literal["DAILY", "WEEKLY", "MONTHLY"]
+    value: float
+    actual: float
+    thresholds: list[float]
+    recur_multiplier: int
+
+
+class AlertInfoPayload(TypedDict):
+    type: str
+    info: str
+
+
+class SubscriptionPayload(TypedDict, total=False):
+    contact_name: str
+    alert_info: AlertInfoPayload
+    notification_types: int
+    emergency_contact: bool
+
+
+class RecurrencePayload(TypedDict):
+    tzid: str
+    dtstart: str
+    freq: str
+    interval: int
+    byweekday: list[str]
+    byhour: int
+    byminute: int
+    bysecond: int
+
+
+class DoNotAlertSchedulePayload(TypedDict, total=False):
+    name: str
+    description: str
+    start_time: str
+    end_time: str
+    rrule_obj: RecurrencePayload
+    span_types: list[str]
+
+
+class LocationAccessPayload(TypedDict):
+    email_address: str
+
+
+class SpanPayload(TypedDict):
+    type: str
+
+
+class FeedbackPayload(TypedDict):
+    model: str
+    data_id: ResourceId | None
+    is_positive: bool
+    notes: str
+
+
+class MeterReadingsPayload(TypedDict):
+    since_datetime: str
+    until_datetime: str
+    since_reading: float
+    until_reading: float
+    units: str
+
+
+class MeterAccuracyPayload(MeterReadingsPayload):
+    since_image: str
+    until_image: str
+
+
+class AccuracyConversationPayload(MeterReadingsPayload):
+    message: str
+    since_url: str
+    until_url: str
+    reading_diff: float
+    queried_diff: float
+    accuracy: float
+
+
+RequestJSON = (
+    JSONValue
+    | AccuracyConversationPayload
+    | BudgetPayload
+    | DoNotAlertSchedulePayload
+    | EmailPayload
+    | FeedbackPayload
+    | LocationAccessPayload
+    | LocationPayload
+    | MeterAccuracyPayload
+    | NotificationPayload
+    | PasswordPayload
+    | ShutoffConfigPayload
+    | SpanPayload
+    | SubscriptionPayload
+    | UsageAlertRulePayload
+    | UserPayload
+)
+
+
 class Readable(Protocol):
     def read(self, size: int = -1, /) -> str | bytes: ...
 
@@ -138,7 +290,7 @@ class TransportOptions(TypedDict, total=False):
 
 class RequestOptions(TransportOptions, total=False):
     params: RequestParams | None
-    json: JSONValue
+    json: RequestJSON
     data: RequestBody | None
 
 

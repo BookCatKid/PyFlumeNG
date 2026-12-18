@@ -5,6 +5,7 @@ from io import BytesIO
 from typing import assert_type
 
 from pyflumeng import (
+    BudgetPeriod,
     Device,
     FlumeClient,
     FlumeModel,
@@ -16,8 +17,20 @@ from pyflumeng import (
     SubscriptionAlertInfo,
     UsageAlert,
     UsageAlertQuery,
+    build_budget_payload,
+    build_do_not_alert_schedule_payload,
+    build_emergency_contact_payload,
+    build_usage_alert_rule_payload,
 )
-from pyflumeng.types import JSONDict, JSONValue, ResourceId
+from pyflumeng.types import (
+    BudgetPayload,
+    DoNotAlertSchedulePayload,
+    JSONDict,
+    JSONValue,
+    ResourceId,
+    SubscriptionPayload,
+    UsageAlertRulePayload,
+)
 
 
 def check_client(client: FlumeClient) -> None:
@@ -69,3 +82,24 @@ def check_client(client: FlumeClient) -> None:
 def check_models(subscription: Subscription, query: UsageAlertQuery) -> None:
     assert_type(subscription.alert_info, SubscriptionAlertInfo | str | None)
     assert_type(query.device_id, list[ResourceId])
+
+
+def check_portal_writes(client: FlumeClient) -> None:
+    budget = build_budget_payload("Garden", BudgetPeriod.MONTHLY, 500)
+    assert_type(budget, BudgetPayload)
+    client.create_budget("meter", budget)
+    client.update_budget("meter", 1, {"value": 400})
+
+    rule = build_usage_alert_rule_payload("Leak", 1.5, 15)
+    assert_type(rule, UsageAlertRulePayload)
+    client.create_usage_alert_rule("meter", rule)
+    client.update_usage_alert_rule("meter", 1, {"shutoff_config": {"active": True}})
+
+    schedule = build_do_not_alert_schedule_payload("Garden", "07:00", "08:00", ["MO"])
+    assert_type(schedule, DoNotAlertSchedulePayload)
+    client.create_do_not_alert_schedule("meter", schedule)
+
+    contact = build_emergency_contact_payload("Ada", "ada@example.com")
+    assert_type(contact, SubscriptionPayload)
+    client.create_location_subscription(1, contact)
+    client.update_location(1, {"away_mode": True})

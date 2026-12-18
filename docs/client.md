@@ -254,3 +254,20 @@ available and are preserved by `to_dict()`.
 
 The [generated API reference](api-reference.md) is the canonical inventory of
 public signatures and typed model fields.
+
+## Typed portal writes
+
+Pass a dictionary literal directly or annotate a reusable payload with its type from
+`pyflumeng.types`. A variable inferred as a plain `dict` can fail static checking
+because its annotation loses the individual field names and types.
+
+```python
+from pyflumeng.types import BudgetPayload
+
+changes: BudgetPayload = {"value": 400, "thresholds": [300, 400]}
+client.update_budget(device_id, budget_id, changes)
+```
+
+The payload types describe fields used by the portal and the SDK builders.
+Shared create and update types allow partial edits. Use the configured methods
+or payload builders for form validation. The annotations add no runtime checks.

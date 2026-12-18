@@ -85,28 +85,44 @@ from .semantics import (
     build_usage_alert_rule_payload as _build_usage_alert_rule_payload,
 )
 from .types import (
+    AccuracyConversationPayload,
     AlertParams,
     Bucket,
+    BudgetPayload,
     ContactParams,
     DeviceParams,
+    DoNotAlertSchedulePayload,
+    EmailPayload,
+    FeedbackPayload,
     IntegrationParams,
     JSONDict,
     JSONValue,
     LeakParams,
+    LocationAccessPayload,
     LocationParams,
+    LocationPayload,
+    MeterAccuracyPayload,
     NotificationParams,
+    NotificationPayload,
     Operation,
     PageParams,
+    PasswordPayload,
     QueryParam,
     RequestBody,
+    RequestJSON,
     RequestOptions,
     RequestParams,
     ResourceId,
     Seekable,
+    ShutoffConfigPayload,
     SortDirection,
+    SpanPayload,
     SubscriptionParams,
+    SubscriptionPayload,
     TransportOptions,
     Units,
+    UsageAlertRulePayload,
+    UserPayload,
 )
 
 ModelT = TypeVar("ModelT", bound=FlumeModel)
@@ -241,7 +257,7 @@ class FlumeClient:
         method: str,
         path: str,
         params: Optional[RequestParams] = None,
-        json: Optional[JSONValue] = None,
+        json: RequestJSON = None,
         data: RequestBody | None = None,
         **kwargs: Unpack[TransportOptions],
     ) -> JSONDict:
@@ -257,7 +273,7 @@ class FlumeClient:
         method: str,
         path: str,
         params: Optional[RequestParams] = None,
-        json: Optional[JSONValue] = None,
+        json: RequestJSON = None,
         data: RequestBody | None = None,
         **kwargs: Unpack[TransportOptions],
     ) -> Tuple[JSONDict, Response]:
@@ -709,25 +725,27 @@ class FlumeClient:
             "GET", self._user_path("/locations/{0}".format(location_id)), Location
         )
 
-    def create_location(self, payload: JSONDict) -> JSONValue:
+    def create_location(self, payload: LocationPayload) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data("POST", self._user_path("/locations"), json=payload)
 
-    def update_location(self, location_id: ResourceId, payload: JSONDict) -> JSONValue:
+    def update_location(
+        self, location_id: ResourceId, payload: LocationPayload
+    ) -> JSONValue:
         if payload.keys() != {"away_mode"}:
             self._require_capability("portal_writes")
         return self.data(
             "PATCH", self._user_path("/locations/{0}".format(location_id)), json=payload
         )
 
-    def update_user(self, payload: JSONDict) -> JSONValue:
+    def update_user(self, payload: UserPayload) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data("PATCH", self._user_path(), json=payload)
 
-    def update_password(self, payload: JSONDict) -> JSONValue:
+    def update_password(self, payload: PasswordPayload) -> JSONValue:
         return self.data("PATCH", self._user_path("/password"), json=payload)
 
-    def update_email(self, payload: JSONDict) -> JSONValue:
+    def update_email(self, payload: EmailPayload) -> JSONValue:
         return self.data("PATCH", self._user_path("/email"), json=payload)
 
     # Notifications, alerts, and rules.
@@ -762,7 +780,7 @@ class FlumeClient:
         return None
 
     def update_notification(
-        self, notification_id: ResourceId, payload: JSONDict
+        self, notification_id: ResourceId, payload: NotificationPayload
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -910,7 +928,7 @@ class FlumeClient:
         )
 
     def create_usage_alert_rule(
-        self, device_id: ResourceId, payload: JSONDict
+        self, device_id: ResourceId, payload: UsageAlertRulePayload
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -947,7 +965,7 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         rule_id: ResourceId,
-        payload: JSONDict,
+        payload: UsageAlertRulePayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1065,7 +1083,7 @@ class FlumeClient:
             Budget,
         )
 
-    def create_budget(self, device_id: ResourceId, payload: JSONDict) -> JSONValue:
+    def create_budget(self, device_id: ResourceId, payload: BudgetPayload) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
             "POST",
@@ -1099,7 +1117,7 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         budget_id: ResourceId,
-        payload: JSONDict,
+        payload: BudgetPayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1174,7 +1192,7 @@ class FlumeClient:
     def create_location_subscription(
         self,
         location_id: ResourceId,
-        payload: JSONDict,
+        payload: SubscriptionPayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1196,7 +1214,7 @@ class FlumeClient:
         )
 
     def update_subscription(
-        self, subscription_id: ResourceId, payload: JSONDict
+        self, subscription_id: ResourceId, payload: SubscriptionPayload
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1285,7 +1303,7 @@ class FlumeClient:
     def create_do_not_alert_schedule(
         self,
         device_id: ResourceId,
-        payload: JSONDict,
+        payload: DoNotAlertSchedulePayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1324,7 +1342,7 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         schedule_id: ResourceId,
-        payload: JSONDict,
+        payload: DoNotAlertSchedulePayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1418,7 +1436,7 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         rule_id: ResourceId,
-        payload: JSONDict,
+        payload: ShutoffConfigPayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1455,7 +1473,7 @@ class FlumeClient:
         )
 
     def grant_location_access(
-        self, location_id: ResourceId, payload: JSONDict
+        self, location_id: ResourceId, payload: LocationAccessPayload
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1592,7 +1610,7 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         span_id: ResourceId,
-        payload: JSONDict,
+        payload: SpanPayload,
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1762,7 +1780,9 @@ class FlumeClient:
         """Turn an unknown API classification key into a readable label."""
         return span_type.replace("_", " ").title()
 
-    def submit_feedback(self, device_id: ResourceId, payload: JSONDict) -> JSONValue:
+    def submit_feedback(
+        self, device_id: ResourceId, payload: FeedbackPayload
+    ) -> JSONValue:
         return self.data(
             "POST",
             self._user_path("/devices/{0}/feedback".format(device_id)),
@@ -1780,7 +1800,7 @@ class FlumeClient:
         return results
 
     def submit_meter_accuracy(
-        self, device_id: ResourceId, payload: JSONDict
+        self, device_id: ResourceId, payload: MeterAccuracyPayload
     ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
@@ -1814,7 +1834,9 @@ class FlumeClient:
             },
         )
 
-    def initiate_accuracy_conversation(self, payload: JSONDict) -> JSONValue:
+    def initiate_accuracy_conversation(
+        self, payload: AccuracyConversationPayload
+    ) -> JSONValue:
         self._require_capability("portal_writes")
         return self.data(
             "POST", self._user_path("/initiate-accuracy-conversation"), json=payload
