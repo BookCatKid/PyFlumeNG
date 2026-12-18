@@ -62,7 +62,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `iter_pages(path: str, params: RequestParams | PageParams | None = None) -> Iterator[FlumeResponse[FlumeModel]]`
 - `get_user() -> Optional[User]`
 - `list_devices(**params: Unpack[DeviceParams]) -> List[Device]`
-- `get_device(device_id: ResourceId, *, user: bool | None = None, location: bool | None = None) -> Optional[Device]`
+- `get_device(device_id: ResourceId, *, user: bool | None = None, location: bool | None = None, **params: QueryParam) -> Optional[Device]`
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Execute queries in batches supported by the Flume API.
 - `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
@@ -446,6 +446,7 @@ Query metadata embedded in notification ``extra`` payloads.
 
 | Field | Type |
 | --- | --- |
+| `device_id` | `List[ResourceId]` |
 | `bucket` | `str` |
 | `request_id` | `str` |
 | `since_datetime` | `str` |

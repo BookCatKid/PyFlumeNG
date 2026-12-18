@@ -46,6 +46,10 @@ bits remain untouched. Subscription mutations require `PortalAuth`.
 
 ## Usage-alert notification detail
 
+When the notification has no device ID, the client uses the single device ID
+in `extra.query.device_id`. If the list is empty or ambiguous, the client
+returns `None` without querying a device.
+
 Usage-alert notifications may contain `extra.query` with `bucket`,
 `since_datetime`, `until_datetime`, and `tz`. The portal re-runs that window
 through the device query endpoint with `operation="AVG"` and

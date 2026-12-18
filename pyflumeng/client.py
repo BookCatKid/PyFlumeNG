@@ -538,12 +538,13 @@ class FlumeClient:
         *,
         user: bool | None = None,
         location: bool | None = None,
+        **params: QueryParam,
     ) -> Optional[Device]:
         return self.data_one(
             "GET",
             self._user_path("/devices/{0}".format(device_id)),
             Device,
-            params={"user": user, "location": location},
+            params={"user": user, "location": location, **params},
         )
 
     def query(self, device_id: ResourceId, payload: JSONDict) -> List[QueryResult]:
@@ -597,7 +598,10 @@ class FlumeClient:
             rows = result.get("usage_history", [])
             if not isinstance(rows, list):
                 raise FlumeResponseError("Expected a list of usage samples")
-            samples.extend(UsageSample(row) for row in rows if isinstance(row, Mapping))
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    raise FlumeResponseError("Expected a usage sample object")
+                samples.append(UsageSample(row))
         return sorted(
             samples,
             key=lambda sample: sample.datetime or "",
@@ -808,13 +812,25 @@ class FlumeClient:
             if isinstance(notification, Notification)
             else self.get_notification(notification)
         )
-        if item is None or item.device_id is None:
+        if item is None:
             return None
         payload = self.build_notification_usage_query(item, units)
         if payload is None or item.extra is None or item.extra.query is None:
             return None
         query = item.extra.query
-        result = self.query(item.device_id, payload)
+        device_id = item.device_id
+        if device_id is None:
+            ids = query.device_id
+            if not isinstance(ids, list) or len(ids) != 1:
+                return None
+            device_id = ids[0]
+            if (
+                not isinstance(device_id, (str, int))
+                or isinstance(device_id, bool)
+                or device_id == ""
+            ):
+                return None
+        result = self.query(device_id, payload)
         rows = result[0].get("notification_detail") if result else None
         values = []
         if isinstance(rows, list):
@@ -835,7 +851,7 @@ class FlumeClient:
                 average_gpm = average / units_per_gallon
         return NotificationUsageDetail(
             notification_id=item.id,
-            device_id=item.device_id,
+            device_id=device_id,
             request_id="notification_detail",
             bucket=query.bucket,
             since_datetime=query.since_datetime,

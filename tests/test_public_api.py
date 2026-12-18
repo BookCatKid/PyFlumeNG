@@ -153,10 +153,11 @@ def test_personal_location_and_device_options(requests_mock):
     requests_mock.get(url + "/devices/sensor", json={"data": [{"id": "sensor"}]})
     requests_mock.patch(url + "/locations/home", json={"data": []})
     client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
-    client.get_device("sensor", user=True, location=False)
+    client.get_device("sensor", user=True, location=False, list_shared=True)
     assert parse_qs(urlsplit(requests_mock.last_request.url).query) == {
         "user": ["true"],
         "location": ["false"],
+        "list_shared": ["true"],
     }
     client.update_location("home", {"away_mode": False})
     assert requests_mock.last_request.json() == {"away_mode": False}
@@ -612,7 +613,13 @@ def test_response_status_aliases_preserve_wire_fields(prefix):
     response = pyflumeng.FlumeResponse(payload)
     assert response.http_code == response.status_code == 200
     assert response.http_message == response.status_message == "OK"
+    assert response["http_code"] == response["status_code"] == 200
     assert response.to_dict() == payload
+    response[f"{prefix}_code"] = 201
+    assert response.http_code == response.status_code == 201
+    del response[f"{prefix}_code"]
+    assert response.http_code is response.status_code is None
+    assert response.get("status_code") is None
 
 
 def test_personal_resource_shapes():
@@ -659,3 +666,54 @@ def test_notification_average_units(requests_mock, units, bucket, average, gpm):
         assert detail.average_gpm is None
     else:
         assert detail.average_gpm == pytest.approx(gpm)
+
+
+@pytest.mark.parametrize("bad_row", ["bad", None, 42])
+def test_malformed_records_do_not_produce_partial_results(requests_mock, bad_row):
+    client = FlumeClient(PersonalAuth("u", "p", "id", "secret", CONST_FLUME_TOKEN))
+    url = f"{API_BASE_URL}/users/user_id/devices"
+    requests_mock.get(url, json={"data": [{"id": "meter"}, bad_row]})
+    with pytest.raises(FlumeResponseError):
+        client.list_devices()
+
+    requests_mock.post(
+        f"{url}/meter/query",
+        json={"data": [{"usage_history": [{"value": 3}, bad_row]}]},
+    )
+    with pytest.raises(FlumeResponseError):
+        client.get_usage_history("meter", "2026-12-01 00:00:00", None, "DAY")
+
+
+@pytest.mark.parametrize(
+    ("device_id", "ids", "expected"),
+    [
+        (None, ["meter"], "meter"),
+        ("main", ["meter"], "main"),
+        (None, [], None),
+        (None, ["a", "b"], None),
+        (None, "x", None),
+        (None, [None], None),
+    ],
+)
+def test_notification_device_selection(requests_mock, device_id, ids, expected):
+    client = FlumeClient(PersonalAuth("u", "p", "id", "secret", CONST_FLUME_TOKEN))
+    item = pyflumeng.Notification(
+        device_id=device_id,
+        extra={
+            "query": {
+                "device_id": ids,
+                "bucket": "MIN",
+                "since_datetime": "2026-12-01 00:00:00",
+                "until_datetime": "2026-12-01 01:00:00",
+            }
+        },
+    )
+    if expected is None:
+        assert client.get_notification_usage_detail(item) is None
+        assert not requests_mock.called
+        return
+    requests_mock.post(
+        f"{API_BASE_URL}/users/user_id/devices/{expected}/query",
+        json={"data": [{"notification_detail": [{"value": 1}]}]},
+    )
+    assert client.get_notification_usage_detail(item).device_id == expected

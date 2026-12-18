@@ -25,6 +25,7 @@ from typing import (
     Union,
 )
 
+from .errors import FlumeResponseError
 from .semantics import (
     NotificationPreference,
     set_notification_preference_bit,
@@ -187,10 +188,6 @@ class FlumeResponse(FlumeModel, Generic[ResponseT]):
         "success": False,
         "code": None,
         "message": None,
-        "status_code": None,
-        "status_message": None,
-        "http_code": None,
-        "http_message": None,
         "detailed": None,
         "data": [],
         "count": 0,
@@ -203,15 +200,28 @@ class FlumeResponse(FlumeModel, Generic[ResponseT]):
         model: Optional[Type[FlumeModel]] = None,
     ) -> None:
         super().__init__(value)
-        # Flume uses both spellings. Preserve the original keys in to_dict().
-        for field in ("code", "message"):
-            status, http = f"status_{field}", f"http_{field}"
-            if status not in self:
-                object.__setattr__(self, status, self.get(http))
-            elif http not in self:
-                object.__setattr__(self, http, self[status])
-        if model is not None and isinstance(self.data, (list, Mapping)):
+        if model is not None and self.data is not None:
+            if not isinstance(self.data, (list, Mapping)):
+                raise FlumeResponseError("Expected a resource or list of resources")
             object.__setattr__(self, "data", modelize(self.get("data", []), model))
+
+    # Aliases are read through the original fields so serialization stays lossless.
+    _aliases = {
+        "status_code": "http_code",
+        "http_code": "status_code",
+        "status_message": "http_message",
+        "http_message": "status_message",
+    }
+
+    def __getitem__(self, key: str) -> ModelValue:
+        if key in self._aliases and key not in self._present_fields:
+            key = self._aliases[key]
+        return super().__getitem__(key)
+
+    def __getattr__(self, key: str) -> ModelValue:
+        if key in self._aliases:
+            return self.get(key)
+        raise AttributeError(key)
 
     @property
     def next_url(self) -> Optional[str]:
@@ -508,6 +518,7 @@ class Notification(FlumeModel):
 class NotificationQuery(FlumeModel):
     """Query metadata embedded in notification ``extra`` payloads."""
 
+    device_id: List[ResourceId]
     bucket: str
     request_id: str
     since_datetime: str
@@ -517,6 +528,7 @@ class NotificationQuery(FlumeModel):
     units: Optional[str]
 
     defaults = {
+        "device_id": [],
         "bucket": "",
         "request_id": "",
         "since_datetime": "",
@@ -1269,14 +1281,12 @@ def modelize(value: ModelValue, model: type[FlumeModel] | None) -> ModelValue:
     if model is None:
         return value
     if isinstance(value, list):
-        return [
-            (
-                model(item)
-                if isinstance(item, Mapping) and not isinstance(item, model)
-                else item
-            )
-            for item in value
-        ]
+        resources = []
+        for item in value:
+            if not isinstance(item, Mapping):
+                raise FlumeResponseError(f"Expected a {model.__name__} object")
+            resources.append(item if isinstance(item, model) else model(item))
+        return resources
     if isinstance(value, Mapping) and not isinstance(value, model):
         return model(value)
     return value
