@@ -157,6 +157,8 @@ def _sum_results(response: QueryResult, ids: List[str]) -> Optional[float]:
     total = 0.0
     for key in ids:
         samples = response.get(key)
+        if isinstance(samples, Mapping):
+            samples = [samples]
         if (
             not isinstance(samples, list)
             or len(samples) != 1
@@ -617,10 +619,13 @@ class FlumeClient:
             query["operation"] = operation.upper()
         if types is not None:
             filters = (types,) if isinstance(types, str) else types
-            query["types"] = [item.upper() for item in filters]
+            normalize = str.lower if isinstance(self.auth, PortalAuth) else str.upper
+            query["types"] = [normalize(item) for item in filters]
         samples: list[UsageSample] = []
         for result in self.query(device_id, {"queries": [query]}):
             rows = result.get("usage_history", [])
+            if operation and isinstance(rows, Mapping) and "value" in rows:
+                rows = [rows]
             if not isinstance(rows, list):
                 raise FlumeResponseError("Expected a list of usage samples")
             for row in rows:
@@ -867,6 +872,8 @@ class FlumeClient:
                 return None
         result = self.query(device_id, payload)
         rows = result[0].get("notification_detail") if result else None
+        if isinstance(rows, Mapping):
+            rows = [rows]
         values = []
         if isinstance(rows, list):
             for row in rows:
@@ -1065,10 +1072,59 @@ class FlumeClient:
         self, device_id: ResourceId, leak_id: ResourceId = "active"
     ) -> Optional[Leak]:
         """Fetch a leak, defaulting to the device's current leak status."""
-        return self.data_one(
+        leak = self.data_one(
             "GET",
             self._user_path("/devices/{0}/leaks/{1}".format(device_id, leak_id)),
             Leak,
+        )
+        if leak is not None and leak.device_id is None:
+            leak.device_id = device_id
+        return leak
+
+    def get_active_leak(self, device_id: ResourceId) -> Leak | None:
+        """Resolve the active status to the event shown on the dashboard."""
+        status = self.get_leak(device_id)
+        if status is None or not status.active:
+            return None
+        if status.leak_id is None:
+            raise FlumeResponseError("Active leak status is missing leak_id")
+        event = self.get_leak(device_id, status.leak_id)
+        # The leak may have ended between the status and detail requests.
+        return event if event is not None and event.active else None
+
+    def get_notification_leak(self, notification: Notification) -> Leak | None:
+        """Open the exact leak linked by a smart alert, including completed events."""
+        extra = notification.extra
+        if (
+            extra is None
+            or extra.advanced_low_flow is not True
+            or extra.leak_id is None
+            or extra.leak_id == ""
+            or notification.device_id is None
+        ):
+            return None
+        return self.get_leak(notification.device_id, extra.leak_id)
+
+    def get_leak_usage(self, leak: Leak, units: Units = "GALLONS") -> list[UsageSample]:
+        """Load an event's recent usage chart in the window supplied by Flume."""
+        window = leak.recent_usage_query
+        if window is None:
+            return []
+        if (
+            leak.device_id is None
+            or not window.since_datetime
+            or not window.until_datetime
+            or not window.bucket
+        ):
+            raise FlumeResponseError("Incomplete leak usage window")
+        return self.get_usage_history(
+            leak.device_id,
+            window.since_datetime,
+            window.until_datetime,
+            window.bucket,
+            group_multiplier=window.group_multiplier or 1,
+            units=units,
+            types="all",
         )
 
     # Budgets and subscriptions.
