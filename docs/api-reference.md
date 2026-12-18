@@ -147,7 +147,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `subscribe(return_url: str) -> JSONValue`
 - `list_do_not_alert_schedules(device_id: ResourceId, **params: Unpack[PageParams]) -> List[DoNotAlertSchedule]`
 - `get_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> Optional[DoNotAlertSchedule]`
-  Find a schedule in the portal's paginated device collection.
+  Fetch one Do Not Alert schedule.
 - `create_do_not_alert_schedule(device_id: ResourceId, payload: DoNotAlertSchedulePayload) -> JSONValue`
 - `create_do_not_alert_schedule_configured(device_id: ResourceId, name: str, start_time: str, end_time: str, weekdays: Sequence[Union[str, DoNotAlertWeekday]], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONValue`
   Create a validated weekly Do Not Alert schedule.
@@ -155,6 +155,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_do_not_alert_schedule_configured(device_id: ResourceId, schedule_id: ResourceId, name: str, start_time: str, end_time: str, weekdays: Sequence[Union[str, DoNotAlertWeekday]], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONValue`
   Update a validated weekly Do Not Alert schedule.
 - `delete_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> JSONValue`
+- `update_rule_schedules(device_id: ResourceId, rule_id: ResourceId, payload: JSONDict) -> JSONValue`
+  Send a collection PATCH. The portal uses the schedule-specific toggle.
 - `toggle_usage_alert_schedule(device_id: ResourceId, rule_id: ResourceId, schedule_id: ResourceId, active: bool) -> JSONValue`
   Associate a DNA schedule with a rule and set its active state.
 - `update_rule_shutoff_config(device_id: ResourceId, rule_id: ResourceId, payload: ShutoffConfigPayload) -> JSONValue`
@@ -173,8 +175,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `refresh_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
 - `refresh_valve(device_id: ResourceId, integration_id: ResourceId) -> Integration | None`
   Request a status refresh and read back the same valve.
-- `delete_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
-  Unlink a specific integration, as in the portal's disconnect dialog.
+- `delete_integration(device_id: ResourceId, integration_id: Optional[ResourceId] = None, *, payload: Optional[JSONDict] = None) -> JSONValue`
+  Unlink by ID or use the legacy collection payload.
 - `list_shutoff_integrations(device_id: ResourceId) -> List[Integration]`
   List portal shutoff-valve integrations.
 - `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
