@@ -235,6 +235,7 @@ def generate() -> str:
         if fields:
             lines.extend(["| Field | Type |", "| --- | --- |"])
             for field, annotation in fields:
+                annotation = annotation.replace("|", r"\|")
                 lines.append(f"| `{field}` | `{annotation}` |")
             lines.append("")
         else:
