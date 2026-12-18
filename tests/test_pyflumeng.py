@@ -1546,3 +1546,44 @@ def test_audited_portal_mutations_reject_personal_auth_before_transport(
         operation(client)
 
     assert requests_mock.call_count == 0
+
+
+@pytest.mark.parametrize("wanted, pages", [(1, 1), (2, 2), (3, 2)])
+def test_notification_lookup_stops_at_match(requests_mock, wanted, pages):
+    url = PORTAL_API_URL + "/users/12345/notifications"
+    requests_mock.get(
+        url,
+        [
+            {
+                "json": {
+                    "success": True,
+                    "data": [{"id": 1}],
+                    "pagination": {"next": url + "?offset=1"},
+                }
+            },
+            {"json": {"success": True, "data": [{"id": 2}]}},
+        ],
+    )
+    result = FlumeClient(auth()).get_notification(str(wanted))
+    assert (result.id if result is not None else None) == (
+        wanted if wanted <= 2 else None
+    )
+    assert requests_mock.call_count == pages
+
+
+def test_shutoff_integration_details(requests_mock):
+    url = PORTAL_API_URL + "/users/12345/devices/meter/integrations"
+    valve = {"id": 1, "info": {"state": "open", "extra": True}}
+    requests_mock.get(url, json={"success": True, "data": [valve]})
+    result = FlumeClient(auth()).list_shutoff_integrations("meter")[0]
+    assert parse_qs(urlsplit(requests_mock.last_request.url).query)["type"] == [
+        "SHUTOFF_VALVE"
+    ]
+    assert result.info.state == "open"
+    assert result.to_dict() == valve
+
+
+def test_api_client_repr_omits_secret():
+    client = pyflumeng.ApiClient(name="demo", secret="private-value")
+    assert "private-value" not in repr(client)
+    assert client.secret == client.to_dict()["secret"] == "private-value"

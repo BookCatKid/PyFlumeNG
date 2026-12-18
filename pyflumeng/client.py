@@ -24,7 +24,7 @@ from requests import Response, Session
 from zoneinfo import ZoneInfo
 
 from .auth import PersonalAuth, PortalAuth
-from .constants import API_BASE_URL, PORTAL_API_URL
+from .constants import API_BASE_URL, PORTAL_API_URL, UNITS_PER_GALLON
 from .errors import (
     FlumeCapabilityError,
     FlumeHTTPError,
@@ -86,6 +86,7 @@ from .semantics import (
 )
 from .types import (
     AlertParams,
+    Bucket,
     ContactParams,
     DeviceParams,
     IntegrationParams,
@@ -94,6 +95,7 @@ from .types import (
     LeakParams,
     LocationParams,
     NotificationParams,
+    Operation,
     PageParams,
     QueryParam,
     RequestBody,
@@ -101,14 +103,16 @@ from .types import (
     RequestParams,
     ResourceId,
     Seekable,
+    SortDirection,
     SubscriptionParams,
     TransportOptions,
+    Units,
 )
 
 ModelT = TypeVar("ModelT", bound=FlumeModel)
 
 
-def _minute_sums(name: str, start: str, end: str, units: str) -> List[JSONDict]:
+def _minute_sums(name: str, start: str, end: str, units: Units) -> List[JSONDict]:
     """Fit each SUM within 1,440 points and the maximum multiplier of 100."""
     since = datetime.fromisoformat(start)
     until = datetime.fromisoformat(end)
@@ -571,22 +575,23 @@ class FlumeClient:
         device_id: ResourceId,
         since_datetime: str,
         until_datetime: Optional[str],
-        bucket: str,
+        bucket: Bucket,
         *,
         group_multiplier: int = 1,
-        operation: Optional[str] = None,
-        units: str = "GALLONS",
-        sort_direction: str = "ASC",
+        operation: Optional[Operation] = None,
+        units: Units = "GALLONS",
+        sort_direction: SortDirection = "ASC",
         types: Optional[Union[str, Sequence[str]]] = None,
     ) -> List[UsageSample]:
         """Query bucketed water usage and optional appliance breakdowns."""
+        direction = sort_direction.upper()
         query: JSONDict = {
             "request_id": "usage_history",
             "since_datetime": since_datetime,
             "bucket": bucket.upper(),
             "group_multiplier": group_multiplier,
             "units": units.upper(),
-            "sort_direction": sort_direction.upper(),
+            "sort_direction": direction,
         }
         if until_datetime is not None:
             query["until_datetime"] = until_datetime
@@ -607,7 +612,7 @@ class FlumeClient:
         return sorted(
             samples,
             key=lambda sample: sample.datetime or "",
-            reverse=sort_direction.upper() == "DESC",
+            reverse=direction == "DESC",
         )
 
     def get_usage_summary(
@@ -742,16 +747,19 @@ class FlumeClient:
         API rather than relying on a route that only looks symmetrical.
         """
         normalized_id = str(notification_id)
-        return next(
-            (
-                notification
-                for notification in self.list_all(
-                    self._user_path("/notifications"), None, Notification
-                )
-                if notification.id is not None and str(notification.id) == normalized_id
-            ),
-            None,
-        )
+        for page in self.iter_pages(
+            self._user_path("/notifications"), model=Notification
+        ):
+            if page.data is None:
+                continue
+            notifications = page.data if isinstance(page.data, list) else [page.data]
+            for notification in notifications:
+                if (
+                    notification.id is not None
+                    and str(notification.id) == normalized_id
+                ):
+                    return notification
+        return None
 
     def update_notification(
         self, notification_id: ResourceId, payload: JSONDict
@@ -778,7 +786,7 @@ class FlumeClient:
     def build_notification_usage_query(
         self,
         notification: Notification,
-        units: str = "GALLONS",
+        units: Units = "GALLONS",
     ) -> Optional[JSONDict]:
         """Build the portal's AVG re-query for a usage-alert notification."""
         extra = notification.extra
@@ -806,7 +814,7 @@ class FlumeClient:
     def get_notification_usage_detail(
         self,
         notification: Union[Notification, ResourceId],
-        units: str = "GALLONS",
+        units: Units = "GALLONS",
     ) -> Optional[NotificationUsageDetail]:
         """Re-query one usage notification and return portal-style AVG detail."""
         item = (
@@ -841,14 +849,10 @@ class FlumeClient:
                 if isinstance(value, (int, float)):
                     values.append(float(value))
         average = sum(values) / len(values) if values else None
+        unit_name = units.upper()
         average_gpm = None
         if average is not None and query.bucket.upper() == "MIN":
-            units_per_gallon = {
-                "GALLONS": 1.0,
-                "LITERS": 3.785411784,
-                "CUBIC_FEET": 231 / 1728,
-                "CUBIC_METERS": 0.003785411784,
-            }.get(units.upper())
+            units_per_gallon = UNITS_PER_GALLON.get(unit_name)
             if units_per_gallon is not None:
                 average_gpm = average / units_per_gallon
         return NotificationUsageDetail(
@@ -859,7 +863,7 @@ class FlumeClient:
             since_datetime=query.since_datetime,
             until_datetime=query.until_datetime,
             tz=query.tz,
-            units=units.upper(),
+            units=unit_name,
             duration_minutes=query.duration_minutes,
             average=average,
             average_gpm=average_gpm,
@@ -1562,7 +1566,7 @@ class FlumeClient:
         device_id: ResourceId,
         since_datetime: str,
         until_datetime: str,
-        units: str = "gallons",
+        units: Units = "gallons",
         span_types: Optional[Sequence[str]] = None,
     ) -> List[Span]:
         """List portal usage spans for a time range and classification set.
@@ -1620,7 +1624,7 @@ class FlumeClient:
         device_id: ResourceId,
         since_datetime: str,
         until_datetime: str,
-        units: str = "gallons",
+        units: Units = "gallons",
         span_types: Optional[Sequence[str]] = None,
         location_id: Optional[ResourceId] = None,
     ) -> UsageBreakdown:
@@ -1738,7 +1742,7 @@ class FlumeClient:
         device_id: ResourceId,
         since_datetime: str,
         until_datetime: str,
-        units: str,
+        units: Units,
     ) -> float:
         """Return whole-window usage from Flume's device SUM query."""
         parts = _minute_sums(

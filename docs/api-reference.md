@@ -65,7 +65,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_device(device_id: ResourceId, *, user: bool | None = None, location: bool | None = None, **params: QueryParam) -> Optional[Device]`
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Execute queries in batches supported by the Flume API.
-- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: str, *, group_multiplier: int = 1, operation: Optional[str] = None, units: str = 'GALLONS', sort_direction: str = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
+- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: Bucket, *, group_multiplier: int = 1, operation: Optional[Operation] = None, units: Units = 'GALLONS', sort_direction: SortDirection = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
   Query bucketed water usage and optional appliance breakdowns.
 - `get_usage_summary(device_id: ResourceId, device_tz: Optional[str] = None, *, scan_interval: timedelta = timedelta(minutes=5)) -> UsageSummary`
   Read seven water-usage totals in gallons using one device query.
@@ -86,9 +86,9 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `delete_notification(notification_id: ResourceId) -> JSONValue`
 - `set_notification_read(notification_id: ResourceId, read: bool = True) -> JSONValue`
   Set notification read state using the portal's frontend payload.
-- `build_notification_usage_query(notification: Notification, units: str = 'GALLONS') -> Optional[JSONDict]`
+- `build_notification_usage_query(notification: Notification, units: Units = 'GALLONS') -> Optional[JSONDict]`
   Build the portal's AVG re-query for a usage-alert notification.
-- `get_notification_usage_detail(notification: Union[Notification, ResourceId], units: str = 'GALLONS') -> Optional[NotificationUsageDetail]`
+- `get_notification_usage_detail(notification: Union[Notification, ResourceId], units: Units = 'GALLONS') -> Optional[NotificationUsageDetail]`
   Re-query one usage notification and return portal-style AVG detail.
 - `list_usage_alerts(**params: Unpack[AlertParams]) -> List[UsageAlert]`
 - `list_event_rules(device_id: ResourceId, **params: Unpack[PageParams]) -> List[UsageAlertRule]`
@@ -166,13 +166,13 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Unlink an integration by ID or an explicit collection selector.
 - `list_shutoff_integrations(device_id: ResourceId) -> List[Integration]`
   List portal shutoff-valve integrations.
-- `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
+- `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
   List portal usage spans for a time range and classification set.
 - `update_span(device_id: ResourceId, span_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str) -> JSONValue`
   Set a span's type using the portal's exact payload shape.
 - `list_span_types(location_id: ResourceId, **params: Unpack[PageParams]) -> List[SpanType]`
-- `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
+- `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
   Aggregate classified spans into portal-style usage categories.
 - `submit_feedback(device_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `list_meter_accuracy(device_id: ResourceId) -> List[AccuracyResult]`
@@ -685,6 +685,14 @@ Shared location access record.
 | `location_id` | `Optional[ResourceId]` |
 | `email_address` | `Optional[str]` |
 
+### `IntegrationInfo`
+
+Integration details reported by the device.
+
+| Field | Type |
+| --- | --- |
+| `state` | `str | None` |
+
 ### `Integration`
 
 External device integration, including shutoff valves.
@@ -693,6 +701,7 @@ External device integration, including shutoff valves.
 | --- | --- |
 | `id` | `Optional[ResourceId]` |
 | `type` | `Optional[str]` |
+| `info` | `IntegrationInfo | None` |
 | `state` | `JSONValue` |
 | `status` | `JSONValue` |
 | `device_id` | `Optional[ResourceId]` |

@@ -20,6 +20,21 @@ JSONValue = Union[JSONPrimitive, List["JSONValue"], Dict[str, "JSONValue"]]
 JSONDict = Dict[str, JSONValue]
 JSONList = List[JSONValue]
 ResourceId = Union[int, str]
+Bucket = Literal["MIN", "HR", "DAY", "MON", "YR", "min", "hr", "day", "mon", "yr"]
+Operation = Literal[
+    "SUM", "AVG", "MIN", "MAX", "CNT", "sum", "avg", "min", "max", "cnt"
+]
+Units = Literal[
+    "GALLONS",
+    "LITERS",
+    "CUBIC_FEET",
+    "CUBIC_METERS",
+    "gallons",
+    "liters",
+    "cubic_feet",
+    "cubic_meters",
+]
+SortDirection = Literal["ASC", "DESC", "asc", "desc"]
 QueryParam = JSONPrimitive | Sequence[str | int | float]
 RequestParams = Mapping[str, QueryParam]
 
@@ -28,7 +43,7 @@ class PageParams(TypedDict, total=False):
     limit: int
     offset: int
     sort_field: str
-    sort_direction: Literal["ASC", "DESC", "asc", "desc"]
+    sort_direction: SortDirection
 
 
 class DeviceParams(PageParams, total=False):

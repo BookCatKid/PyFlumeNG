@@ -10,6 +10,7 @@ from pyflumeng import (
     FlumeModel,
     FlumeResponse,
     Integration,
+    IntegrationInfo,
     Leak,
     Subscription,
     SubscriptionAlertInfo,
@@ -35,6 +36,19 @@ def check_client(client: FlumeClient) -> None:
         client.list_integrations("meter", type="SHUTOFF_VALVE"), list[Integration]
     )
     assert_type(client.list_leaks("meter", read=False), list[Leak])
+    valve = client.list_shutoff_integrations("meter")[0]
+    assert_type(valve.info, IntegrationInfo | None)
+    if valve.info is not None:
+        assert_type(valve.info.state, str | None)
+    client.get_usage_history(
+        "meter",
+        "start",
+        None,
+        "min",
+        operation="AVG",
+        units="liters",
+        sort_direction="desc",
+    )
     api_client = client.list_clients(limit=1)[0]
     assert_type(api_client.name, str | None)
     assert_type(api_client.secret, str | None)
