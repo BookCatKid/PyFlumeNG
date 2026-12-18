@@ -447,3 +447,28 @@ def test_failed_401_refresh_restores_caller_stream(requests_mock, failure):
     assert sent == [b"payload"]
     assert stream.tell() == 6
     assert stream.read() == b"payload"
+
+
+def test_overlapping_quota_updates_publish_complete_snapshots():
+    state = RateLimitState(120)
+    paused, resume = Event(), Event()
+
+    class SlowHeaders(dict):
+        def get(self, key, default=None):
+            if key == "Retry-After":
+                paused.set()
+                assert resume.wait(5)
+            return super().get(key, default)
+
+    throttled = SlowHeaders({"X-RateLimit-Remaining": "0", "Retry-After": "60"})
+    with ThreadPoolExecutor() as pool:
+        pending = pool.submit(state.update_from_headers, throttled)
+        try:
+            assert paused.wait(5)
+            state.update_from_headers({"X-RateLimit-Remaining": "119"})
+            assert state.to_dict()["remaining"] == 119
+        finally:
+            resume.set()
+        pending.result()
+    snapshot = state.to_dict()
+    assert (snapshot["remaining"], snapshot["retry_after"]) == (0, "60")

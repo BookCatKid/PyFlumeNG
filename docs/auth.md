@@ -65,3 +65,7 @@ The [Personal API](https://flumetech.readme.io/docs/rate-limiting) allows 120 re
 Personal API tokens have narrower scopes. Known portal-only mutations raise `FlumeCapabilityError` before sending a request when given `PersonalAuth`. Temporary service errors and invalid server token responses raise `FlumeResponseError` rather than being mislabeled as invalid credentials.
 
 `FlumeClient.rate_limit` exposes the current service-advertised request limit, remaining count, reset time, and `Retry-After`. Do not assume a fixed rate-limit reset schedule.
+
+Login, token refresh, and resource requests raise `FlumeRateLimitError` on
+HTTP 429. Read `exc.retry_after` for the server's retry interval when supplied.
+Authentication responses also update the shared rate-limit state. Use `client.rate_limit.to_dict()` to read all quota fields in one consistent snapshot.

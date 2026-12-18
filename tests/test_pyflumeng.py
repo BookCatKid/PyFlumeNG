@@ -810,7 +810,9 @@ def test_pagination_preserves_filters_and_respects_server_page_controls(requests
     requests_mock.get(url + "?offset=5&limit=5", json={"data": [{"id": "two"}]})
 
     client = FlumeClient(auth())
-    assert [device.id for device in client.list_devices(limit=10, read=False)] == [
+    assert [
+        device.id for device in client.list_devices(limit=10, list_shared=False)
+    ] == [
         "one",
         "two",
     ]
@@ -819,7 +821,7 @@ def test_pagination_preserves_filters_and_respects_server_page_controls(requests
     assert first["limit"] == ["10"]
     assert second["offset"] == ["5"]
     assert second["limit"] == ["5"]
-    assert second["read"] == ["false"]
+    assert second["list_shared"] == ["false"]
     assert second["location"] == ["true"]
     assert second["user"] == ["true"]
 
@@ -1127,7 +1129,7 @@ def test_list_spans_rejects_string_span_types(requests_mock):
             "device",
             "2026-09-06 10:00:00",
             "2026-09-06 11:00:00",
-            span_types="OUTDOOR",  # type: ignore[arg-type]
+            span_types="OUTDOOR",
         )
 
 
