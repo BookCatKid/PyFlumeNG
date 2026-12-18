@@ -293,6 +293,8 @@ Flume response envelope with typed data and preserved metadata.
 | `data` | `Union[ResponseT, List[ResponseT], None]` |
 | `count` | `int` |
 | `pagination` | `Optional[JSONDict]` |
+| `next_url` | `Optional[str]` |
+| `previous_url` | `Optional[str]` |
 
 ### `User`
 
@@ -311,6 +313,7 @@ Portal user resource.
 | `invalidate_datetime` | `Optional[str]` |
 | `plan` | `Optional['UserPlan']` |
 | `referral_link` | `Optional[str]` |
+| `name` | `str` |
 
 ### `UserPlan`
 
@@ -465,6 +468,8 @@ Query metadata embedded in notification ``extra`` payloads.
 | `until_datetime` | `str` |
 | `operation` | `Optional[str]` |
 | `units` | `Optional[str]` |
+| `duration_seconds` | `Optional[float]` |
+| `duration_minutes` | `Optional[float]` |
 
 ### `NotificationExtra`
 
@@ -492,6 +497,7 @@ Query window stored on a triggered usage-alert history item.
 | `since_datetime` | `str` |
 | `until_datetime` | `str` |
 | `tz` | `str` |
+| `duration_minutes` | `Optional[float]` |
 
 ### `UsageAlert`
 
@@ -605,6 +611,8 @@ Portal usage-alert rule, including portal-derived display helpers.
 | `expected_usage_config` | `JSONValue` |
 | `descHTML` | `str` |
 | `notifyHTML` | `str` |
+| `duration_hour_min` | `Dict[str, int]` |
+| `notify_every_day_hour` | `Dict[str, int]` |
 
 ### `Budget`
 
@@ -621,6 +629,12 @@ Daily, weekly, or monthly water budget.
 | `start_date` | `Optional[str]` |
 | `end_date` | `Optional[str]` |
 | `recur_multiplier` | `Optional[int]` |
+| `target` | `float` |
+| `used` | `Optional[float]` |
+| `remaining` | `Optional[float]` |
+| `percentage_used` | `Optional[float]` |
+| `is_over_budget` | `Optional[bool]` |
+| `threshold_percentages` | `List[int]` |
 
 ### `SubscriptionAlertInfo`
 
@@ -647,6 +661,7 @@ Notification subscription or emergency contact.
 | `updated_datetime` | `Optional[str]` |
 | `emergency_contact` | `bool` |
 | `contact_name` | `Optional[str]` |
+| `unknown_notification_bits` | `int` |
 
 ### `DoNotAlertSchedule`
 
@@ -703,7 +718,7 @@ Integration details reported by the device.
 
 | Field | Type |
 | --- | --- |
-| `state` | `str | None` |
+| `state` | `str \| None` |
 
 ### `Integration`
 
@@ -713,9 +728,10 @@ External device integration, including shutoff valves.
 | --- | --- |
 | `id` | `Optional[ResourceId]` |
 | `type` | `Optional[str]` |
-| `info` | `IntegrationInfo | None` |
+| `info` | `IntegrationInfo \| None` |
 | `status` | `JSONValue` |
 | `device_id` | `Optional[ResourceId]` |
+| `state` | `str \| None` |
 
 ### `SpanDataPoint`
 
@@ -768,6 +784,7 @@ Aggregated usage for one span classification.
 | `usage` | `float` |
 | `percentage` | `float` |
 | `span_count` | `int` |
+| `rounded_percentage` | `int` |
 
 ### `UsageBreakdown`
 
@@ -848,8 +865,8 @@ Personal API client displayed in the customer portal.
 
 | Field | Type |
 | --- | --- |
-| `name` | `str | None` |
-| `secret` | `str | None` |
+| `name` | `str \| None` |
+| `secret` | `str \| None` |
 
 ### `ProService`
 
@@ -878,6 +895,8 @@ Meter-accuracy precheck or comparison result.
 | `until_url` | `Optional[str]` |
 | `reading_diff` | `Optional[float]` |
 | `queried_diff` | `Optional[float]` |
+| `can_check` | `bool` |
+| `passed` | `bool \| None` |
 
 ### `LocationProfiles`
 
