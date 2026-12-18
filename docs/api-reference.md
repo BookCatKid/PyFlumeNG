@@ -65,8 +65,10 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_device(device_id: ResourceId, *, user: bool | None = None, location: bool | None = None, **params: QueryParam) -> Optional[Device]`
 - `query(device_id: ResourceId, payload: JSONDict) -> List[QueryResult]`
   Execute queries in batches supported by the Flume API.
-- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: Bucket, *, group_multiplier: int = 1, operation: Optional[Operation] = None, units: Units = 'GALLONS', sort_direction: SortDirection = 'ASC', types: Optional[Union[str, Sequence[str]]] = None) -> List[UsageSample]`
+- `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: Bucket, *, group_multiplier: int = 1, operation: Optional[Operation] = None, units: Units = 'GALLONS', sort_direction: SortDirection = 'ASC', types: Optional[Union[str, Sequence[str]]] = None, previous_period: PreviousPeriod | None = None) -> List[UsageSample]`
   Query bucketed water usage and optional appliance breakdowns.
+- `get_dashboard_usage(device_id: ResourceId, since_datetime: str, until_datetime: str, scale: DashboardScale, *, units: Units = 'GALLONS') -> list[UsageSample]`
+  Fetch appliance buckets paired with the portal's previous period.
 - `get_usage_summary(device_id: ResourceId, device_tz: Optional[str] = None, *, scan_interval: timedelta = timedelta(minutes=5)) -> UsageSummary`
   Read seven water-usage totals in gallons using one device query.
 - `get_current_flow(device_id: ResourceId) -> Optional[CurrentFlow]`
@@ -180,11 +182,11 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
   List portal usage spans for a time range and classification set.
 - `update_span(device_id: ResourceId, span_id: ResourceId, payload: SpanPayload) -> JSONValue`
-- `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str) -> JSONValue`
-  Set a span's type using the portal's exact payload shape.
+- `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str | SpanType) -> JSONValue`
+  Apply a label, respecting the event review permissions on a supplied type.
 - `list_span_types(location_id: ResourceId, **params: Unpack[PageParams]) -> List[SpanType]`
 - `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
-  Aggregate classified spans into portal-style usage categories.
+  Aggregate event classifications separately from the dashboard chart.
 - `submit_feedback(device_id: ResourceId, payload: FeedbackPayload) -> JSONValue`
 - `list_meter_accuracy(device_id: ResourceId) -> List[AccuracyResult]`
 - `submit_meter_accuracy(device_id: ResourceId, payload: MeterAccuracyPayload) -> JSONValue`
@@ -350,12 +352,24 @@ Feature flags returned for a portal location.
 | `monthly_emails` | `bool` |
 | `use_profile_for_disag` | `bool` |
 
+### `ProfileAppliance`
+
+One appliance setting in a grouped household profile.
+
+| Field | Type |
+| --- | --- |
+| `field` | `str` |
+| `display` | `str` |
+| `value` | `bool` |
+
 ### `LocationProfile`
 
 Household fixture/profile values returned with portal locations.
 
 | Field | Type |
 | --- | --- |
+| `indoor` | `list[ProfileAppliance]` |
+| `outdoor` | `list[ProfileAppliance]` |
 | `residents` | `int` |
 | `bathrooms` | `int` |
 | `auto_fill_pool` | `bool` |
@@ -555,6 +569,7 @@ One bucketed device-usage sample, with optional appliance breakdown.
 | `value` | `Optional[float]` |
 | `types` | `Optional[Dict[str, float]]` |
 | `predicted` | `Optional[bool]` |
+| `previous` | `Optional['UsageSample']` |
 
 ### `CurrentFlow`
 
@@ -771,7 +786,7 @@ Aggregated usage for one span classification.
 
 ### `UsageBreakdown`
 
-Dashboard-ready usage totals aggregated from classified spans.
+Usage totals aggregated from classified events.
 
 | Field | Type |
 | --- | --- |

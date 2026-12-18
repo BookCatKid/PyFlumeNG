@@ -1742,3 +1742,104 @@ def test_aggregate_response_shapes(portal, requests_mock):
     assert portal.get_notification_usage_detail(alert).average == 2
     requests_mock.get(ROOT + "/devices/d/spans", json={"data": []})
     assert portal.get_usage_breakdown("d", start, end).total_usage == 3
+
+
+@pytest.mark.parametrize(
+    "scale,bucket,period",
+    [
+        ("hour", "MIN", "PT1H"),
+        ("day", "HR", "P1D"),
+        ("week", "DAY", "P1W"),
+        ("month", "DAY", "P1M"),
+        ("year", "MON", "P1Y"),
+    ],
+)
+def test_dashboard_series(portal, requests_mock, scale, bucket, period):
+    sample = {
+        "value": 100,
+        "types": {"outdoor": 30, "shower": 20, "toilet": 15},
+        "previous": {"value": 10, "predicted": True, "types": {"outdoor": 0}},
+    }
+    requests_mock.post(
+        ROOT + "/devices/d/query", json={"data": [{"usage_history": [sample]}]}
+    )
+    current = portal.get_dashboard_usage(
+        "d", "2026-12-01 00:00:00", "2026-12-01 01:00:00", scale
+    )[0]
+    query = requests_mock.last_request.json()["queries"][0]
+    assert (query["bucket"], query["previous_period"]) == (bucket, period)
+    assert query["types"] == [
+        "all",
+        "outdoor",
+        "indoor",
+        "shower",
+        "toilet",
+        "softener",
+        "dish_washer",
+        "clothes_washer",
+        "pool",
+        "reverse_osmosis",
+    ]
+    assert current.chart_values("indoor", "outdoor") == {"indoor": 70, "outdoor": 30}
+    assert current.chart_values("all", "indoor", "shower") == {
+        "all": 30,
+        "indoor": 50,
+        "shower": 20,
+    }
+    assert current.previous.predicted
+    assert current.previous.chart_values("indoor", "outdoor") == {
+        "indoor": 10,
+        "outdoor": 0,
+    }
+    assert current.to_dict() == sample
+
+
+def test_dashboard_profile():
+    loc = pyflumeng.Location(
+        features={"disaggregation": "ENABLED", "use_profile_for_disag": True},
+        profile={
+            "indoor": [
+                {"field": "water_softener", "value": True},
+                {"field": "shower", "value": False},
+            ],
+            "outdoor": [{"field": "sprinklers", "value": True}],
+        },
+    )
+    assert loc.dashboard_appliances == ["all", "outdoor", "indoor", "softener"]
+    loc.features.disaggregation = "BACKGROUND"
+    assert loc.dashboard_appliances == ["all"]
+    assert pyflumeng.UsageSample({"value": 10, "types": {"outdoor": 12}}).chart_values(
+        "indoor"
+    ) == {"indoor": 0}
+
+
+@pytest.mark.parametrize(
+    "end,expected", [("10:01:00", [2.5, 8.5, 12]), ("10:01:01", [5.5, 12])]
+)
+def test_event_review(portal, requests_mock, end, expected):
+    url = ROOT + "/devices/d/spans"
+    rows = [{"datetime": str(i), "value": i} for i in range(13)]
+    requests_mock.get(
+        url,
+        json={
+            "data": [
+                {
+                    "id": "event",
+                    "start": "2026-01-01 10:00:00",
+                    "end": "2026-01-01 " + end,
+                    "data": rows,
+                }
+            ]
+        },
+    )
+    event = portal.list_spans("d", "2026-01-01 10:00:00", "2026-01-01 11:00:00")[0]
+    assert "irrigation" not in requests_mock.last_request.qs["types"][0]
+    assert [p.value for p in event.chart_data] == expected
+    assert len(event.data) == 13
+    label = pyflumeng.SpanType(name="OUTDOOR", can_view=True, can_relabel=False)
+    with pytest.raises(ValueError, match="relabeling"):
+        portal.update_span_type("d", event.id, label)
+    label.can_relabel = True
+    requests_mock.patch(url + "/event", json={"data": []})
+    portal.update_span_type("d", event.id, label)
+    assert requests_mock.last_request.json() == {"type": "OUTDOOR"}

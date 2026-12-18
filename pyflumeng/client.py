@@ -32,6 +32,7 @@ from .errors import (
     FlumeResponseError,
 )
 from .models import (
+    DASHBOARD_INDOOR_TYPES,
     AccuracyResult,
     ApiClient,
     Budget,
@@ -90,6 +91,7 @@ from .types import (
     Bucket,
     BudgetPayload,
     ContactParams,
+    DashboardScale,
     DeviceParams,
     DoNotAlertSchedulePayload,
     EmailPayload,
@@ -107,6 +109,7 @@ from .types import (
     Operation,
     PageParams,
     PasswordPayload,
+    PreviousPeriod,
     QueryParam,
     RequestBody,
     RequestJSON,
@@ -205,8 +208,15 @@ def _track_replayable_body(
     return False
 
 
+DASHBOARD_SCALES: dict[DashboardScale, tuple[Bucket, PreviousPeriod]] = {
+    "hour": ("MIN", "PT1H"),
+    "day": ("HR", "P1D"),
+    "week": ("DAY", "P1W"),
+    "month": ("DAY", "P1M"),
+    "year": ("MON", "P1Y"),
+}
+
 DEFAULT_PORTAL_SPAN_TYPES: Tuple[str, ...] = (
-    "IRRIGATION",
     "OUTDOOR",
     "INDOOR",
     "SHOWER",
@@ -600,6 +610,7 @@ class FlumeClient:
         units: Units = "GALLONS",
         sort_direction: SortDirection = "ASC",
         types: Optional[Union[str, Sequence[str]]] = None,
+        previous_period: PreviousPeriod | None = None,
     ) -> List[UsageSample]:
         """Query bucketed water usage and optional appliance breakdowns."""
         direction = sort_direction.upper()
@@ -615,6 +626,8 @@ class FlumeClient:
             query["until_datetime"] = until_datetime
         if operation is not None:
             query["operation"] = operation.upper()
+        if previous_period is not None:
+            query["previous_period"] = previous_period
         if types is not None:
             filters = (types,) if isinstance(types, str) else types
             normalize = str.lower if isinstance(self.auth, PortalAuth) else str.upper
@@ -634,6 +647,34 @@ class FlumeClient:
             samples,
             key=lambda sample: sample.datetime or "",
             reverse=direction == "DESC",
+        )
+
+    def get_dashboard_usage(
+        self,
+        device_id: ResourceId,
+        since_datetime: str,
+        until_datetime: str,
+        scale: DashboardScale,
+        *,
+        units: Units = "GALLONS",
+    ) -> list[UsageSample]:
+        """Fetch appliance buckets paired with the portal's previous period."""
+        bucket, period = DASHBOARD_SCALES[scale]
+        return self.get_usage_history(
+            device_id,
+            since_datetime,
+            until_datetime,
+            bucket,
+            units=units,
+            previous_period=period,
+            types=(
+                "all",
+                "outdoor",
+                "indoor",
+                *DASHBOARD_INDOOR_TYPES,
+                "pool",
+                "reverse_osmosis",
+            ),
         )
 
     def get_usage_summary(
@@ -1714,9 +1755,13 @@ class FlumeClient:
         self,
         device_id: ResourceId,
         span_id: ResourceId,
-        span_type: str,
+        span_type: str | SpanType,
     ) -> JSONValue:
-        """Set a span's type using the portal's exact payload shape."""
+        """Apply a label, respecting the event review permissions on a supplied type."""
+        if isinstance(span_type, SpanType):
+            if not span_type.can_relabel or not span_type.name:
+                raise ValueError("This classification cannot be used for relabeling")
+            span_type = span_type.name
         return self.update_span(device_id, span_id, {"type": span_type})
 
     def list_span_types(
@@ -1737,7 +1782,7 @@ class FlumeClient:
         span_types: Optional[Sequence[str]] = None,
         location_id: Optional[ResourceId] = None,
     ) -> UsageBreakdown:
-        """Aggregate classified spans into portal-style usage categories.
+        """Aggregate event classifications separately from the dashboard chart.
 
         Supplying ``location_id`` also loads span classification metadata so
         Flume's current display names are used. Without it, known portal names
@@ -1751,7 +1796,9 @@ class FlumeClient:
         )
         # Indoor is a residual. Fetch every classification before filtering it.
         include_indoor = requested is None or "INDOOR" in requested
-        selected_span_types = list(DEFAULT_PORTAL_SPAN_TYPES) if include_indoor else []
+        selected_span_types = (
+            ["IRRIGATION", *DEFAULT_PORTAL_SPAN_TYPES] if include_indoor else []
+        )
         if location_id is not None:
             classifications = self.list_span_types(location_id)
             for classification in classifications:
