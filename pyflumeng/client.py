@@ -752,8 +752,13 @@ class FlumeClient:
     def list_notifications(
         self, **params: Unpack[NotificationParams]
     ) -> List[Notification]:
-        params.setdefault("read", False)
-        params.setdefault("sort_direction", "ASC")
+        """List portal history newest first, or unread Personal notifications by default."""
+        if isinstance(self.auth, PortalAuth):
+            params.setdefault("sort_field", "created_datetime")
+            params.setdefault("sort_direction", "DESC")
+        else:
+            params.setdefault("read", False)
+            params.setdefault("sort_direction", "ASC")
         return self.list_all(self._user_path("/notifications"), params, Notification)
 
     def get_notification(self, notification_id: ResourceId) -> Optional[Notification]:
@@ -1098,7 +1103,7 @@ class FlumeClient:
         budget_type: BudgetPeriod,
         value: float,
         *,
-        threshold_percentages: Sequence[float] = (75, 100),
+        threshold_percentages: Sequence[float] = (75,),
         recur_multiplier: int = 1,
     ) -> JSONValue:
         """Create a budget from user-facing portal percentage thresholds."""
@@ -1134,7 +1139,7 @@ class FlumeClient:
         budget_type: BudgetPeriod,
         value: float,
         *,
-        threshold_percentages: Sequence[float] = (75, 100),
+        threshold_percentages: Sequence[float] = (75,),
         recur_multiplier: int = 1,
     ) -> JSONValue:
         """Update a budget from user-facing portal percentage thresholds."""
@@ -1166,6 +1171,8 @@ class FlumeClient:
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List ordinary (non-emergency) notification subscriptions."""
+        if isinstance(self.auth, PortalAuth):
+            params["emergency_contact"] = False
         return [
             subscription
             for subscription in self.list_subscriptions(**params)
@@ -1176,6 +1183,8 @@ class FlumeClient:
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List emergency contacts modeled as location subscriptions."""
+        if isinstance(self.auth, PortalAuth):
+            params["emergency_contact"] = True
         return [
             subscription
             for subscription in self.list_subscriptions(**params)
@@ -1222,6 +1231,43 @@ class FlumeClient:
             self._user_path("/subscriptions/{0}".format(subscription_id)),
             json=payload,
         )
+
+    def set_email_preference(
+        self, location_id: ResourceId, preference: NotificationPreference, enabled: bool
+    ) -> int:
+        """Apply an email preference to a location, preserving unrelated bits."""
+        self._require_capability("portal_writes")
+        emails = [
+            item
+            for item in self.list_notification_subscriptions(location_id=location_id)
+            if (item.alert_type or "").lower() == "email"
+        ]
+        if len(emails) > 1:
+            raise FlumeResponseError("Multiple email subscriptions for this location")
+        subscription = emails[0] if emails else None
+        current = subscription.notification_types if subscription is not None else 0
+        mask = set_notification_preference_bit(current, preference, enabled)
+        if mask == current:
+            return mask
+        if subscription is None:
+            user = self.get_user()
+            if user is None or not user.email_address:
+                raise FlumeResponseError("Missing account email address")
+            mask |= int(NotificationPreference.GENERAL)
+            self.create_location_subscription(
+                location_id,
+                {
+                    "alert_info": {"type": "email", "info": user.email_address},
+                    "notification_types": mask,
+                },
+            )
+        elif subscription.id is None:
+            raise FlumeResponseError("Missing email subscription ID")
+        elif mask:
+            self.update_subscription(subscription.id, {"notification_types": mask})
+        else:
+            self.delete_subscription(subscription.id)
+        return mask
 
     def set_subscription_notification_preference(
         self,
@@ -1291,14 +1337,18 @@ class FlumeClient:
         device_id: ResourceId,
         schedule_id: ResourceId,
     ) -> Optional[DoNotAlertSchedule]:
-        """Fetch one Do Not Alert schedule."""
-        return self.data_one(
-            "GET",
-            self._user_path(
-                "/devices/{0}/do-not-alert-schedules/{1}".format(device_id, schedule_id)
-            ),
-            DoNotAlertSchedule,
-        )
+        """Find a schedule in the portal's paginated device collection."""
+        for page in self.iter_pages(
+            self._user_path(f"/devices/{device_id}/do-not-alert-schedules"),
+            model=DoNotAlertSchedule,
+        ):
+            if page.data is None:
+                continue
+            schedules = page.data if isinstance(page.data, list) else [page.data]
+            for schedule in schedules:
+                if schedule.id is not None and str(schedule.id) == str(schedule_id):
+                    return schedule
+        return None
 
     def create_do_not_alert_schedule(
         self,
@@ -1394,23 +1444,6 @@ class FlumeClient:
             ),
         )
 
-    def update_rule_schedules(
-        self,
-        device_id: ResourceId,
-        rule_id: ResourceId,
-        payload: JSONDict,
-    ) -> JSONValue:
-        self._require_capability("portal_writes")
-        return self.data(
-            "PATCH",
-            self._user_path(
-                "/devices/{0}/rules/usage-alerts/{1}/do-not-alert-schedules".format(
-                    device_id, rule_id
-                )
-            ),
-            json=payload,
-        )
-
     def toggle_usage_alert_schedule(
         self,
         device_id: ResourceId,
@@ -1493,6 +1526,7 @@ class FlumeClient:
         location_id: ResourceId,
         access_id: ResourceId,
     ) -> JSONValue:
+        """Remove the shared user identified by LocationAccess.user_id."""
         self._require_capability("portal_writes")
         return self.data(
             "DELETE",
@@ -1502,7 +1536,7 @@ class FlumeClient:
     def unshare_location(
         self, location_id: ResourceId, access_id: ResourceId
     ) -> JSONValue:
-        """Revoke a shared-access record."""
+        """Pass the shared user’s user_id as access_id, not the access row id."""
         return self.revoke_location_access(location_id, access_id)
 
     def list_integrations(
@@ -1533,6 +1567,7 @@ class FlumeClient:
         integration_id: ResourceId,
         state: JSONValue,
     ) -> JSONValue:
+        self._require_capability("portal_writes")
         return self.data(
             "POST",
             self._user_path(
@@ -1558,22 +1593,25 @@ class FlumeClient:
             json={},
         )
 
+    def refresh_valve(
+        self, device_id: ResourceId, integration_id: ResourceId
+    ) -> Integration | None:
+        """Request a status refresh and read back the same valve."""
+        self._require_capability("portal_writes")
+        self.refresh_integration(device_id, integration_id)
+        return self.get_integration(device_id, integration_id)
+
     def delete_integration(
-        self,
-        device_id: ResourceId,
-        integration_id: Optional[ResourceId] = None,
-        *,
-        payload: Optional[JSONDict] = None,
+        self, device_id: ResourceId, integration_id: ResourceId
     ) -> JSONValue:
-        """Unlink an integration by ID or an explicit collection selector."""
-        if isinstance(integration_id, str) and not integration_id.strip():
+        """Unlink a specific integration, as in the portal's disconnect dialog."""
+        self._require_capability("portal_writes")
+        if integration_id is None or not str(integration_id).strip():
             raise ValueError("integration_id must not be blank")
-        if integration_id is None and not payload:
-            raise ValueError("Provide an integration_id or a collection payload")
-        path = self._user_path("/devices/{0}/integrations".format(device_id))
-        if integration_id is not None:
-            path += "/{0}".format(integration_id)
-        return self.data("DELETE", path, json=payload)
+        return self.data(
+            "DELETE",
+            self._user_path(f"/devices/{device_id}/integrations/{integration_id}"),
+        )
 
     def list_shutoff_integrations(self, device_id: ResourceId) -> List[Integration]:
         """List portal shutoff-valve integrations."""

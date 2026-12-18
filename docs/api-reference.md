@@ -80,6 +80,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_password(payload: PasswordPayload) -> JSONValue`
 - `update_email(payload: EmailPayload) -> JSONValue`
 - `list_notifications(**params: Unpack[NotificationParams]) -> List[Notification]`
+  List portal history newest first, or unread Personal notifications by default.
 - `get_notification(notification_id: ResourceId) -> Optional[Notification]`
   Return one notification by ID using the collection route.
 - `update_notification(notification_id: ResourceId, payload: NotificationPayload) -> JSONValue`
@@ -111,10 +112,10 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `list_budgets(device_id: ResourceId, **params: Unpack[PageParams]) -> List[Budget]`
 - `get_budget(device_id: ResourceId, budget_id: ResourceId) -> Optional[Budget]`
 - `create_budget(device_id: ResourceId, payload: BudgetPayload) -> JSONValue`
-- `create_budget_configured(device_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONValue`
+- `create_budget_configured(device_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75,), recur_multiplier: int = 1) -> JSONValue`
   Create a budget from user-facing portal percentage thresholds.
 - `update_budget(device_id: ResourceId, budget_id: ResourceId, payload: BudgetPayload) -> JSONValue`
-- `update_budget_configured(device_id: ResourceId, budget_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> JSONValue`
+- `update_budget_configured(device_id: ResourceId, budget_id: ResourceId, name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75,), recur_multiplier: int = 1) -> JSONValue`
   Update a budget from user-facing portal percentage thresholds.
 - `delete_budget(device_id: ResourceId, budget_id: ResourceId) -> JSONValue`
 - `list_subscriptions(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
@@ -127,6 +128,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `create_emergency_contact(location_id: ResourceId, contact_name: str, email_address: str) -> JSONValue`
   Create the email subscription shape used for an emergency contact.
 - `update_subscription(subscription_id: ResourceId, payload: SubscriptionPayload) -> JSONValue`
+- `set_email_preference(location_id: ResourceId, preference: NotificationPreference, enabled: bool) -> int`
+  Apply an email preference to a location, preserving unrelated bits.
 - `set_subscription_notification_preference(subscription_id: ResourceId, preference: NotificationPreference, enabled: bool) -> int`
   Toggle one known preference without dropping unknown bits such as live bit 64.
 - `update_emergency_contact(subscription_id: ResourceId, contact_name: str, email_address: str) -> JSONValue`
@@ -138,7 +141,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `subscribe(return_url: str) -> JSONValue`
 - `list_do_not_alert_schedules(device_id: ResourceId, **params: Unpack[PageParams]) -> List[DoNotAlertSchedule]`
 - `get_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> Optional[DoNotAlertSchedule]`
-  Fetch one Do Not Alert schedule.
+  Find a schedule in the portal's paginated device collection.
 - `create_do_not_alert_schedule(device_id: ResourceId, payload: DoNotAlertSchedulePayload) -> JSONValue`
 - `create_do_not_alert_schedule_configured(device_id: ResourceId, name: str, start_time: str, end_time: str, weekdays: Sequence[Union[str, DoNotAlertWeekday]], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONValue`
   Create a validated weekly Do Not Alert schedule.
@@ -146,7 +149,6 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_do_not_alert_schedule_configured(device_id: ResourceId, schedule_id: ResourceId, name: str, start_time: str, end_time: str, weekdays: Sequence[Union[str, DoNotAlertWeekday]], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> JSONValue`
   Update a validated weekly Do Not Alert schedule.
 - `delete_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> JSONValue`
-- `update_rule_schedules(device_id: ResourceId, rule_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `toggle_usage_alert_schedule(device_id: ResourceId, rule_id: ResourceId, schedule_id: ResourceId, active: bool) -> JSONValue`
   Associate a DNA schedule with a rule and set its active state.
 - `update_rule_shutoff_config(device_id: ResourceId, rule_id: ResourceId, payload: ShutoffConfigPayload) -> JSONValue`
@@ -156,14 +158,17 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `share_location(location_id: ResourceId, email_address: str) -> JSONValue`
   Grant shared location access using the portal's email payload.
 - `revoke_location_access(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
+  Remove the shared user identified by LocationAccess.user_id.
 - `unshare_location(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
-  Revoke a shared-access record.
+  Pass the shared user’s user_id as access_id, not the access row id.
 - `list_integrations(device_id: ResourceId, **params: Unpack[IntegrationParams]) -> List[Integration]`
 - `get_integration(device_id: ResourceId, integration_id: ResourceId) -> Optional[Integration]`
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
 - `refresh_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
-- `delete_integration(device_id: ResourceId, integration_id: Optional[ResourceId] = None, *, payload: Optional[JSONDict] = None) -> JSONValue`
-  Unlink an integration by ID or an explicit collection selector.
+- `refresh_valve(device_id: ResourceId, integration_id: ResourceId) -> Integration | None`
+  Request a status refresh and read back the same valve.
+- `delete_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
+  Unlink a specific integration, as in the portal's disconnect dialog.
 - `list_shutoff_integrations(device_id: ResourceId) -> List[Integration]`
   List portal shutoff-valve integrations.
 - `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
@@ -254,7 +259,7 @@ Budget recurrence types exposed by the customer portal.
   Build only the fields the portal edits on its built-in Smart Leak rule.
 - `build_do_not_alert_schedule_payload(name: str, start_time: str, end_time: str, weekdays: Sequence[DoNotAlertWeekday | str], *, interval: int = 1, description: str = '', span_types: Optional[Sequence[str]] = None) -> DoNotAlertSchedulePayload`
   Build the weekly schedule object submitted by the portal form.
-- `build_budget_payload(name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75, 100), recur_multiplier: int = 1) -> BudgetPayload`
+- `build_budget_payload(name: str, budget_type: BudgetPeriod, value: float, *, threshold_percentages: Sequence[float] = (75,), recur_multiplier: int = 1) -> BudgetPayload`
   Build a budget payload using the portal's percentage-to-usage conversion.
 - `build_emergency_contact_payload(contact_name: str, email_address: str) -> SubscriptionPayload`
   Build the exact subscription payload used for portal emergency contacts.
@@ -702,7 +707,6 @@ External device integration, including shutoff valves.
 | `id` | `Optional[ResourceId]` |
 | `type` | `Optional[str]` |
 | `info` | `IntegrationInfo | None` |
-| `state` | `JSONValue` |
 | `status` | `JSONValue` |
 | `device_id` | `Optional[ResourceId]` |
 

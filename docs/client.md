@@ -227,9 +227,32 @@ Every response also updates `client.rate_limit` when Flume supplies
 boundary; see [Authentication](auth.md) for the exact observed headers and
 polling implications.
 
-To unlink one integration, pass its ID to `delete_integration(device_id, integration_id)`.
-The collection route requires a nonempty payload, for example
-`delete_integration(device_id, payload={"type": "SHUTOFF_VALVE"})`.
+Use `delete_integration(device_id, integration_id)` to unlink one integration.
+The collection payload option has been removed. Use `refresh_valve(device_id, integration_id)`
+to refresh and read the valve's reported state. An unknown state remains `None`.
+
+For a rule assignment, replace `update_rule_schedules` with
+`toggle_usage_alert_schedule(device_id, rule_id, schedule_id, active)`.
+`get_do_not_alert_schedule` now searches the paginated collection.
+To revoke access, pass `access.user_id` to `unshare_location`.
+
+Configured budgets now default to a single 75% threshold. Pass
+`threshold_percentages=(75, 100)` for the old thresholds.
+Meter prechecks expose `can_check`. A comparison's `passed` is true for
+differences up to and including ±15%. Support requests remain explicit.
+
+To change appliance settings, use a partial location update.
+
+```python
+client.update_location(location_id, {"features": {"disaggregation": "ENABLED"}})
+client.update_location(location_id, {
+    "features": {"use_profile_for_disag": True},
+    "profile": {"residents": 3, "shower": True},
+})
+```
+
+Use `list_locations(list_shared=True, profile=True)` to read current settings
+and `get_location_profiles()` for available fields. Send flat profile keys.
 
 ## Typed results
 

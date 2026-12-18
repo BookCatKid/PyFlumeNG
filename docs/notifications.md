@@ -10,7 +10,9 @@ client = FlumeClient(auth)
 notifications = client.list_notifications(read=False)
 ```
 
-The client follows every page. Use `iter_pages()` if you need page-by-page processing. `get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
+Portal history defaults to all notifications in descending creation order.
+Personal accounts retain unread-first filtering and ascending order.
+Use `read=False` to request only unread alerts. The client follows every page. Use `iter_pages()` if you need page-by-page processing. `get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
 
 The Personal API can return a string in `Subscription.alert_info`. The
 portal can return a `SubscriptionAlertInfo` object. Check the type before
@@ -43,6 +45,10 @@ portal_client.set_subscription_notification_preference(
 `set_subscription_notification_preference()` first reads the current mask,
 changes only the selected known bit, and PATCHes the resulting integer. Unknown
 bits remain untouched. Subscription mutations require `PortalAuth`.
+
+Use `set_email_preference(location_id, preference, enabled)` to manage
+location email alerts. Enabling the first creates the email subscription with
+General included. Clearing the last bit deletes it. Emergency contacts are excluded.
 
 ## Usage-alert notification detail
 
