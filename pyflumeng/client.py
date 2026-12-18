@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from math import ceil
+from threading import Lock
 from typing import (
     Dict,
     Iterator,
@@ -240,6 +241,7 @@ class FlumeClient:
         timeout: float = 30,
     ) -> None:
         self.auth: Union[PersonalAuth, PortalAuth] = auth
+        self._preference_lock = Lock()
         auth_session = getattr(auth, "_http_session", None)
         self._http_session: Session = http_session or (
             auth_session if isinstance(auth_session, Session) else Session()
@@ -752,8 +754,13 @@ class FlumeClient:
     def list_notifications(
         self, **params: Unpack[NotificationParams]
     ) -> List[Notification]:
-        params.setdefault("read", False)
-        params.setdefault("sort_direction", "ASC")
+        """List portal history newest first, or unread Personal notifications by default."""
+        if isinstance(self.auth, PortalAuth):
+            params.setdefault("sort_field", "created_datetime")
+            params.setdefault("sort_direction", "DESC")
+        else:
+            params.setdefault("read", False)
+            params.setdefault("sort_direction", "ASC")
         return self.list_all(self._user_path("/notifications"), params, Notification)
 
     def get_notification(self, notification_id: ResourceId) -> Optional[Notification]:
@@ -1098,7 +1105,7 @@ class FlumeClient:
         budget_type: BudgetPeriod,
         value: float,
         *,
-        threshold_percentages: Sequence[float] = (75, 100),
+        threshold_percentages: Sequence[float] = (75,),
         recur_multiplier: int = 1,
     ) -> JSONValue:
         """Create a budget from user-facing portal percentage thresholds."""
@@ -1134,7 +1141,7 @@ class FlumeClient:
         budget_type: BudgetPeriod,
         value: float,
         *,
-        threshold_percentages: Sequence[float] = (75, 100),
+        threshold_percentages: Sequence[float] = (75,),
         recur_multiplier: int = 1,
     ) -> JSONValue:
         """Update a budget from user-facing portal percentage thresholds."""
@@ -1166,6 +1173,8 @@ class FlumeClient:
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List ordinary (non-emergency) notification subscriptions."""
+        if isinstance(self.auth, PortalAuth):
+            params["emergency_contact"] = False
         return [
             subscription
             for subscription in self.list_subscriptions(**params)
@@ -1176,6 +1185,8 @@ class FlumeClient:
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List emergency contacts modeled as location subscriptions."""
+        if isinstance(self.auth, PortalAuth):
+            params["emergency_contact"] = True
         return [
             subscription
             for subscription in self.list_subscriptions(**params)
@@ -1223,6 +1234,48 @@ class FlumeClient:
             json=payload,
         )
 
+    def set_email_preference(
+        self, location_id: ResourceId, preference: NotificationPreference, enabled: bool
+    ) -> int:
+        """Apply an email preference to a location, preserving unrelated bits."""
+        self._require_capability("portal_writes")
+        with self._preference_lock:
+            emails = [
+                item
+                for item in self.list_notification_subscriptions(
+                    location_id=location_id
+                )
+                if (item.alert_type or "").lower() == "email"
+            ]
+            if len(emails) > 1:
+                raise FlumeResponseError(
+                    "Multiple email subscriptions for this location"
+                )
+            subscription = emails[0] if emails else None
+            current = subscription.notification_types if subscription is not None else 0
+            mask = set_notification_preference_bit(current, preference, enabled)
+            if mask == current:
+                return mask
+            if subscription is None:
+                user = self.get_user()
+                if user is None or not user.email_address:
+                    raise FlumeResponseError("Missing account email address")
+                mask |= int(NotificationPreference.GENERAL)
+                self.create_location_subscription(
+                    location_id,
+                    {
+                        "alert_info": {"type": "email", "info": user.email_address},
+                        "notification_types": mask,
+                    },
+                )
+            elif subscription.id is None:
+                raise FlumeResponseError("Missing email subscription ID")
+            elif mask:
+                self.update_subscription(subscription.id, {"notification_types": mask})
+            else:
+                self.delete_subscription(subscription.id)
+            return mask
+
     def set_subscription_notification_preference(
         self,
         subscription_id: ResourceId,
@@ -1231,16 +1284,19 @@ class FlumeClient:
     ) -> int:
         """Toggle one known preference without dropping unknown bits such as live bit 64."""
         self._require_capability("portal_writes")
-        subscription = self.get_subscription(subscription_id)
-        if subscription is None:
-            raise ValueError("subscription was not found")
-        updated_mask = set_notification_preference_bit(
-            subscription.notification_types,
-            preference,
-            enabled,
-        )
-        self.update_subscription(subscription_id, {"notification_types": updated_mask})
-        return updated_mask
+        with self._preference_lock:
+            subscription = self.get_subscription(subscription_id)
+            if subscription is None:
+                raise ValueError("subscription was not found")
+            updated_mask = set_notification_preference_bit(
+                subscription.notification_types,
+                preference,
+                enabled,
+            )
+            self.update_subscription(
+                subscription_id, {"notification_types": updated_mask}
+            )
+            return updated_mask
 
     def update_emergency_contact(
         self,
@@ -1400,6 +1456,7 @@ class FlumeClient:
         rule_id: ResourceId,
         payload: JSONDict,
     ) -> JSONValue:
+        """Send a collection PATCH. The portal uses the schedule-specific toggle."""
         self._require_capability("portal_writes")
         return self.data(
             "PATCH",
@@ -1493,6 +1550,7 @@ class FlumeClient:
         location_id: ResourceId,
         access_id: ResourceId,
     ) -> JSONValue:
+        """Remove the shared user identified by LocationAccess.user_id."""
         self._require_capability("portal_writes")
         return self.data(
             "DELETE",
@@ -1502,7 +1560,7 @@ class FlumeClient:
     def unshare_location(
         self, location_id: ResourceId, access_id: ResourceId
     ) -> JSONValue:
-        """Revoke a shared-access record."""
+        """Pass the shared user’s user_id as access_id, not the access row id."""
         return self.revoke_location_access(location_id, access_id)
 
     def list_integrations(
@@ -1533,6 +1591,7 @@ class FlumeClient:
         integration_id: ResourceId,
         state: JSONValue,
     ) -> JSONValue:
+        self._require_capability("portal_writes")
         return self.data(
             "POST",
             self._user_path(
@@ -1558,6 +1617,14 @@ class FlumeClient:
             json={},
         )
 
+    def refresh_valve(
+        self, device_id: ResourceId, integration_id: ResourceId
+    ) -> Integration | None:
+        """Request a status refresh and read back the same valve."""
+        self._require_capability("portal_writes")
+        self.refresh_integration(device_id, integration_id)
+        return self.get_integration(device_id, integration_id)
+
     def delete_integration(
         self,
         device_id: ResourceId,
@@ -1565,7 +1632,8 @@ class FlumeClient:
         *,
         payload: Optional[JSONDict] = None,
     ) -> JSONValue:
-        """Unlink an integration by ID or an explicit collection selector."""
+        """Unlink by ID or use the legacy collection payload."""
+        self._require_capability("portal_writes")
         if isinstance(integration_id, str) and not integration_id.strip():
             raise ValueError("integration_id must not be blank")
         if integration_id is None and not payload:

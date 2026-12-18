@@ -226,7 +226,7 @@ def build_budget_payload(
     budget_type: BudgetPeriod,
     value: float,
     *,
-    threshold_percentages: Sequence[float] = (75, 100),
+    threshold_percentages: Sequence[float] = (75,),
     recur_multiplier: int = 1,
 ) -> BudgetPayload:
     """Build a budget payload using the portal's percentage-to-usage conversion."""
