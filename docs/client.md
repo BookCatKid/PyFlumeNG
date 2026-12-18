@@ -253,12 +253,18 @@ boundary; see [Authentication](auth.md) for the exact observed headers and
 polling implications.
 
 Use `delete_integration(device_id, integration_id)` to unlink one integration.
-The collection payload option has been removed. Use `refresh_valve(device_id, integration_id)`
-to refresh and read the valve's reported state. An unknown state remains `None`.
+Use `refresh_valve(device_id, integration_id)` to refresh and read its reported
+state. An unknown state remains `None`.
 
-For a rule assignment, replace `update_rule_schedules` with
+For a rule assignment the portal uses
 `toggle_usage_alert_schedule(device_id, rule_id, schedule_id, active)`.
-`get_do_not_alert_schedule` now searches the paginated collection.
+It reads schedules via `list_do_not_alert_schedules(device_id)`.
+
+The SDK also retains `update_rule_schedules`, collection-level
+`delete_integration(device_id, payload=...)` and the direct
+`get_do_not_alert_schedule` lookup. The current web app does not use these
+three forms. Their server support is unverified.
+
 To revoke access, pass `access.user_id` to `unshare_location`.
 
 Configured budgets now default to a single 75% threshold. Pass

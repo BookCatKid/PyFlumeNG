@@ -440,15 +440,43 @@ def test_portal_resource_wrappers_match_frontend_routes(requests_mock):
     assert requests_mock.last_request.json() == {"active": False}
 
 
-def test_delete_integration_requires_id(requests_mock):
-    url = PORTAL_API_URL + "/users/12345/devices/device/integrations/shutoff"
-    requests_mock.delete(url, json={"data": []})
+def test_rule_schedule_collection_request(requests_mock):
+    url = (
+        PORTAL_API_URL
+        + "/users/12345/devices/device/rules/usage-alerts/rule/do-not-alert-schedules"
+    )
+    requests_mock.patch(url, json={"data": []})
     client = FlumeClient(PortalAuth("u", "p", flume_token=token()))
-    for invalid in (None, "", "   "):
-        with pytest.raises(ValueError, match="integration_id"):
-            client.delete_integration("device", invalid)
-    client.delete_integration("device", "shutoff")
-    assert requests_mock.last_request.body is None
+    payload = {"schedule_id": 16158, "active": False}
+    client.update_rule_schedules("device", "rule", payload)
+    assert requests_mock.last_request.url == url
+    assert requests_mock.last_request.json() == payload
+
+
+def test_delete_integration_supports_item_and_collection_routes(requests_mock):
+    """Deleting an integration uses the requested route and optional API body."""
+    url = PORTAL_API_URL + "/users/12345/devices/device/integrations"
+    requests_mock.delete(url, json={"data": []})
+    requests_mock.delete(url + "/shutoff", json={"data": []})
+    client = FlumeClient(
+        PortalAuth("user@example.com", "password", flume_token=token())
+    )
+
+    assert client.delete_integration("device", "shutoff") == []
+    assert requests_mock.last_request.url == url + "/shutoff"
+    assert client.delete_integration("device", payload={"type": "SHUTOFF_VALVE"}) == []
+    assert requests_mock.last_request.url == url
+    assert requests_mock.last_request.json() == {"type": "SHUTOFF_VALVE"}
+
+
+@pytest.mark.parametrize(
+    "integration_id,payload", [(None, None), (None, {}), ("", None), ("  ", None)]
+)
+def test_delete_integration_requires_selector(requests_mock, integration_id, payload):
+    client = FlumeClient(PortalAuth("u", "p", flume_token=token()))
+    with pytest.raises(ValueError, match="integration_id"):
+        client.delete_integration("device", integration_id, payload=payload)
+    assert requests_mock.call_count == 0
 
 
 def test_span_read_matches_live_portal_shape_and_roundtrips(requests_mock):
@@ -939,7 +967,7 @@ def test_do_not_alert_schedule_has_single_resource_read_and_guarded_writes(
     collection = PORTAL_API_URL + "/users/12345/devices/device/do-not-alert-schedules"
     url = collection + "/16158"
     requests_mock.get(
-        collection,
+        url,
         json={"success": True, "data": [{"id": 16158, "name": "Irrigation"}]},
     )
     requests_mock.post(
@@ -1517,6 +1545,12 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
         lambda client: client.delete_subscription("subscription"),
         lambda client: client.grant_location_access("location", {}),
         lambda client: client.revoke_location_access("location", "access"),
+        lambda client: client.update_rule_schedules(
+            "device", "rule", {"active": False}
+        ),
+        lambda client: client.delete_integration(
+            "device", payload={"type": "SHUTOFF_VALVE"}
+        ),
         lambda client: client.update_span_type("device", "span", "OUTDOOR"),
         lambda client: client.submit_meter_accuracy("device", {}),
     ],
