@@ -77,6 +77,10 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Read seven water-usage totals in gallons using one device query.
 - `get_current_flow(device_id: ResourceId) -> Optional[CurrentFlow]`
 - `list_locations(**params: Unpack[LocationParams]) -> List[Location]`
+- `start_data_transfer(source_location_id: ResourceId, destination_location_id: int, *, delete_old_location: bool = False) -> DataTransferStatus | None`
+  Transfer history to another location. Keep the source by default.
+- `get_data_transfer_status(location_id: ResourceId, job_id: str) -> DataTransferStatus | None`
+  Read progress for an existing transfer without starting a new one.
 - `get_location_profiles() -> Optional[LocationProfiles]`
   Fetch the portal's appliance/profile metadata.
 - `get_location(location_id: ResourceId) -> Optional[Location]`
@@ -90,6 +94,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_notification(notification_id: ResourceId) -> Optional[Notification]`
   Return one notification by ID using the collection route.
 - `update_notification(notification_id: ResourceId, payload: NotificationPayload) -> JSONValue`
+- `delete_all_notifications() -> None`
+  Delete the entire notification history for this account.
 - `delete_notification(notification_id: ResourceId) -> JSONValue`
 - `set_notification_read(notification_id: ResourceId, read: bool = True) -> JSONValue`
   Set notification read state using the portal's frontend payload.
@@ -113,14 +119,28 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `set_usage_alert_rule_active(device_id: ResourceId, rule_id: ResourceId, active: bool) -> JSONValue`
 - `list_leaks(device_id: ResourceId, **params: Unpack[LeakParams]) -> List[Leak]`
   Return leak-status records, including subsequent pages.
+- `list_leak_history(device_id: ResourceId, **params: Unpack[LeakHistoryParams]) -> list[Leak]`
+  Read all leak events, newest first. Limit sets the page size.
+- `get_latest_leak(device_id: ResourceId) -> Leak | None`
+  Fetch the dashboard's most recent leak, including ended leaks.
+- `submit_leak_feedback(leak: Leak, payload: LeakFeedbackPayload) -> CreatedResource | None`
+  Create feedback or edit the answers attached to a fetched leak.
+- `dismiss_leak_feedback(device_id: ResourceId) -> None`
+  Dismiss the device's current feedback prompt.
+- `update_expected_usage_config(device_id: ResourceId, rule_id: ResourceId, payload: ExpectedUsagePayload) -> None`
+  Change the expected usage settings on one smart leak rule.
+- `get_leak_finder(location_id: ResourceId) -> LeakFinder | None`
+  Read the initial checks and grouped troubleshooting guides.
+- `list_leak_categories(location_id: ResourceId) -> list[LeakCategory]`
+  Read the flat category catalog, including IDs and precheck flags.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId = 'active') -> Optional[Leak]`
   Fetch a leak, defaulting to the device's current leak status.
 - `get_active_leak(device_id: ResourceId) -> Leak | None`
   Resolve the active status to the event shown on the dashboard.
 - `get_notification_leak(notification: Notification) -> Leak | None`
   Open the exact leak linked by a smart alert, including completed events.
-- `get_leak_usage(leak: Leak, units: Units = 'GALLONS') -> list[UsageSample]`
-  Load an event's recent usage chart in the window supplied by Flume.
+- `get_leak_usage(leak: Leak, units: Units = 'GALLONS', *, whole: bool = False) -> list[UsageSample]`
+  Load the recent chart or the entire event using Flume’s query window.
 - `list_budgets(device_id: ResourceId, **params: Unpack[PageParams]) -> List[Budget]`
 - `get_budget(device_id: ResourceId, budget_id: ResourceId) -> Optional[Budget]`
 - `create_budget(device_id: ResourceId, payload: BudgetPayload) -> JSONValue`
@@ -131,6 +151,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Update a budget from user-facing portal percentage thresholds.
 - `delete_budget(device_id: ResourceId, budget_id: ResourceId) -> JSONValue`
 - `list_subscriptions(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
+- `list_location_subscriptions(location_id: ResourceId, *, emergency_contact: bool = False) -> list[Subscription]`
+  Read either regular subscriptions or emergency contacts for one location.
 - `list_notification_subscriptions(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
   List ordinary (non-emergency) notification subscriptions.
 - `list_emergency_contacts(**params: Unpack[SubscriptionParams]) -> List[Subscription]`
@@ -175,6 +197,12 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Remove the shared user identified by LocationAccess.user_id.
 - `unshare_location(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
   Pass the shared user’s user_id as access_id, not the access row id.
+- `list_integration_products(name: str) -> list[IntegrationProduct]`
+  Look up integration setup links by product name, such as YoLink Valve.
+- `authenticate_integration(product_id: int, *, code: str, state: str) -> IntegrationAuthorization | None`
+  Exchange the provider callback for the devices available to link.
+- `establish_integration(device_id: ResourceId, product_id: int, auth: IntegrationAuth, device: IntegrationDevice) -> CreatedResource | None`
+  Link one selected provider device to a Flume sensor.
 - `list_integrations(device_id: ResourceId, **params: Unpack[IntegrationParams]) -> List[Integration]`
 - `get_integration(device_id: ResourceId, integration_id: ResourceId) -> Optional[Integration]`
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
@@ -190,10 +218,26 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_span(device_id: ResourceId, span_id: ResourceId, payload: SpanPayload) -> JSONValue`
 - `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str | SpanType) -> JSONValue`
   Apply a label, respecting the event review permissions on a supplied type.
+- `list_all_span_types() -> list[SpanType]`
+  Read the global catalog, including types unavailable at a location.
 - `list_span_types(location_id: ResourceId, **params: Unpack[PageParams]) -> List[SpanType]`
 - `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: Units = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
   Aggregate event classifications separately from the dashboard chart.
 - `submit_feedback(device_id: ResourceId, payload: FeedbackPayload) -> JSONValue`
+- `list_meter_brands() -> list[str]`
+  List brands accepted by the meter compatibility checker.
+- `list_meter_definitions(brand: str, size: str | None = None) -> list[MeterDefinition]`
+  Look up compatible models, including meters without size information.
+- `check_meter_compatibility(payload: MeterPayload) -> MeterInfo | None`
+  Check a meter using a base64 image or recognized text.
+- `upload_meter_information(device_id: ResourceId, payload: MeterPayload) -> MeterInfo | None`
+  Save installation details for the meter associated with a sensor.
+- `start_orientation(device_id: ResourceId, *, installing: bool) -> None`
+  Start orientation during installation or troubleshooting.
+- `get_orientation_status(device_id: ResourceId) -> OrientationStatus | None`
+  Read installation status without initiating sensor orientation.
+- `get_compatibility_check(location_id: ResourceId) -> CompatibilityCheck | None`
+  Check whether Flume recommends running the meter compatibility checker.
 - `list_meter_accuracy(device_id: ResourceId) -> List[AccuracyResult]`
 - `submit_meter_accuracy(device_id: ResourceId, payload: MeterAccuracyPayload) -> JSONValue`
 - `submit_meter_accuracy_readings(device_id: ResourceId, since_datetime: str, until_datetime: str, since_reading: float, until_reading: float, since_image: str, until_image: str, units: str) -> JSONValue`
@@ -401,6 +445,28 @@ Household fixture/profile values returned with portal locations.
 | `water_softener` | `bool` |
 | `wifi_irrigation_controller` | `bool` |
 
+### `DataTransferStatus`
+
+Progress of an existing location data transfer.
+
+| Field | Type |
+| --- | --- |
+| `id` | `str \| None` |
+| `status` | `str \| None` |
+| `time_remaining` | `float \| None` |
+| `time_remaining_string` | `str \| None` |
+
+### `DeviceProblem`
+
+Location status message for the dashboard.
+
+| Field | Type |
+| --- | --- |
+| `problem` | `str \| None` |
+| `severity` | `str \| None` |
+| `message` | `str \| None` |
+| `link` | `str \| None` |
+
 ### `Location`
 
 Flume location/home resource.
@@ -429,6 +495,7 @@ Flume location/home resource.
 | `has_irrigation` | `bool` |
 | `has_pool` | `bool` |
 | `profile` | `Optional[LocationProfile]` |
+| `status_messages` | `list[DeviceProblem]` |
 | `dashboard_appliances` | `list[str]` |
 
 ### `Device`
@@ -613,6 +680,22 @@ Compact schedule association nested in a usage-alert rule.
 | `name` | `str` |
 | `description` | `str` |
 
+### `ExpectedUsageConfig`
+
+Expected water usage anchored to a previous leak.
+
+| Field | Type |
+| --- | --- |
+| `anchor_category` | `str \| None` |
+| `anchor_start_datetime` | `str \| None` |
+| `created_datetime` | `str \| None` |
+| `updated_datetime` | `str \| None` |
+| `origin` | `str \| None` |
+| `anchor_gpm` | `float \| None` |
+| `anchor_leak_id` | `int \| None` |
+| `duration_backstop` | `int` |
+| `enabled` | `bool` |
+
 ### `UsageAlertRule`
 
 Portal usage-alert rule, including portal-derived display helpers.
@@ -630,7 +713,7 @@ Portal usage-alert rule, including portal-derived display helpers.
 | `notification_type` | `Optional[str]` |
 | `shutoff_config` | `Optional[ShutoffConfig]` |
 | `schedules` | `List[UsageAlertSchedule]` |
-| `expected_usage_config` | `JSONValue` |
+| `expected_usage_config` | `ExpectedUsageConfig \| None` |
 | `descHTML` | `str` |
 | `notifyHTML` | `str` |
 | `duration_hour_min` | `Dict[str, int]` |
@@ -785,6 +868,88 @@ Water-usage span returned by the customer portal.
 | `duration` | `timedelta \| None` |
 | `chart_data` | `list[SpanDataPoint]` |
 
+### `MeterDefinition`
+
+Meter model and compatibility for a brand and size.
+
+| Field | Type |
+| --- | --- |
+| `id` | `int \| None` |
+| `brand` | `str \| None` |
+| `size` | `str \| None` |
+| `model` | `str \| None` |
+| `compatibility` | `str \| None` |
+| `available_multipliers` | `str \| None` |
+| `message` | `str \| None` |
+| `url` | `str \| None` |
+
+### `OrientationStatus`
+
+Sensor orientation and any installation guidance.
+
+| Field | Type |
+| --- | --- |
+| `oriented` | `str \| None` |
+| `reason` | `str \| None` |
+| `image` | `str \| None` |
+
+### `CreatedResource`
+
+Identifier returned when Flume creates a resource.
+
+| Field | Type |
+| --- | --- |
+| `id` | `int \| None` |
+
+### `IntegrationAuth`
+
+Authorization returned by an integration provider.
+
+| Field | Type |
+| --- | --- |
+| `access_token` | `str \| None` |
+| `refresh_token` | `str \| None` |
+
+### `IntegrationDevice`
+
+A device offered by the integration provider for linking.
+
+| Field | Type |
+| --- | --- |
+| `deviceId` | `str \| None` |
+| `name` | `str \| None` |
+| `type` | `str \| None` |
+| `token` | `str \| None` |
+
+### `IntegrationAuthorization`
+
+Available devices and authorization for the product being linked.
+
+| Field | Type |
+| --- | --- |
+| `auth` | `IntegrationAuth \| None` |
+| `devices` | `list[IntegrationDevice]` |
+
+### `IntegrationProduct`
+
+Available integration and its setup links.
+
+| Field | Type |
+| --- | --- |
+| `id` | `int \| None` |
+| `name` | `str \| None` |
+| `type` | `str \| None` |
+| `authorize_url` | `str \| None` |
+| `purchase_url` | `str \| None` |
+
+### `CompatibilityCheck`
+
+Whether to show the meter compatibility checker.
+
+| Field | Type |
+| --- | --- |
+| `check_compatibility` | `bool` |
+
 ### `SpanType`
 
 Available span classification metadata.
@@ -796,6 +961,11 @@ Available span classification metadata.
 | `labeled_as` | `str` |
 | `can_relabel` | `bool` |
 | `can_view` | `bool` |
+| `id` | `int \| None` |
+| `value` | `int \| None` |
+| `profile_name` | `str \| None` |
+| `data_format` | `str \| None` |
+| `subtypes` | `str \| None` |
 
 ### `UsageBreakdownCategory`
 
@@ -822,6 +992,72 @@ Usage totals aggregated from classified events.
 | `total_usage` | `float` |
 | `categories` | `List[UsageBreakdownCategory]` |
 
+### `LeakCategory`
+
+Leak investigation guide and repair resources.
+
+| Field | Type |
+| --- | --- |
+| `id` | `int \| None` |
+| `leak_category` | `str \| None` |
+| `display_name` | `str \| None` |
+| `type` | `str \| None` |
+| `header` | `str \| None` |
+| `subheader` | `str \| None` |
+| `image_url` | `str \| None` |
+| `guide_url` | `str \| None` |
+| `repair_tips_url` | `str \| None` |
+| `is_precheck` | `bool \| None` |
+| `force_category` | `bool \| None` |
+
+### `LeakCategoryGroups`
+
+Leak guides grouped by source.
+
+| Field | Type |
+| --- | --- |
+| `indoor` | `list[LeakCategory]` |
+| `outdoor` | `list[LeakCategory]` |
+| `other` | `list[LeakCategory]` |
+
+### `LeakFinder`
+
+Initial checks and categorized guides for a location.
+
+| Field | Type |
+| --- | --- |
+| `precheck_categories` | `list[LeakCategory]` |
+| `general_categories` | `LeakCategoryGroups \| None` |
+
+### `LeakFeedback`
+
+Answers from the leak investigation questionnaire.
+
+| Field | Type |
+| --- | --- |
+| `category` | `str \| None` |
+| `classification` | `str \| None` |
+| `discovery_time` | `str \| None` |
+| `feedback` | `str \| None` |
+| `flume_assisted` | `str \| None` |
+| `is_damaging` | `str \| None` |
+| `needs_plumber` | `str \| None` |
+| `is_helpful` | `bool \| None` |
+
+### `LeakEvent`
+
+One interval within a leak report.
+
+| Field | Type |
+| --- | --- |
+| `id` | `int \| None` |
+| `start_datetime` | `str \| None` |
+| `end_datetime` | `str \| None` |
+| `gallons` | `str \| float \| None` |
+| `gpm` | `str \| float \| None` |
+| `total_gallons` | `str \| float \| None` |
+| `total_gpm` | `str \| float \| None` |
+
 ### `LeakQuery`
 
 Graph window supplied with a leak event.
@@ -833,6 +1069,7 @@ Graph window supplied with a leak event.
 | `bucket` | `Bucket \| None` |
 | `group_multiplier` | `int` |
 | `tz` | `str \| None` |
+| `request_id` | `str \| None` |
 
 ### `Leak`
 
@@ -851,6 +1088,16 @@ Current status or an individual smart leak event.
 | `recent_usage_query` | `LeakQuery \| None` |
 | `expected_usage_config_enabled` | `bool` |
 | `suppressed` | `bool` |
+| `type` | `str \| None` |
+| `version` | `str \| None` |
+| `feedback_status` | `str \| None` |
+| `event_rule_id` | `int \| None` |
+| `bucket_count` | `int \| None` |
+| `gallons` | `str \| float \| None` |
+| `gpm` | `str \| float \| None` |
+| `feedback` | `LeakFeedback \| None` |
+| `whole_query` | `LeakQuery \| None` |
+| `leak_events` | `list[LeakEvent]` |
 | `active` | `bool` |
 | `duration` | `timedelta \| None` |
 

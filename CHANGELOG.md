@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Support Android leak feedback, expected usage settings, integration setup, meter installation, data transfers and account-wide notification deletion.
+
+- Add leak history, full-event charts and troubleshooting guides while preserving active leak reads.
+- Add Android reads for location alerts and contacts, installation, product catalogs and transfer status.
+
 - Tighten typing for request options, paginated responses, token claims, and resource fields.
 - Support string and structured subscription targets, device IDs in alert queries, and both response status naming conventions.
 - Expose notification averages in the requested units. Only report gallons per minute for minute buckets with known units.
