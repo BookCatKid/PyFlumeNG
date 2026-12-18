@@ -11,6 +11,7 @@ from pyflumeng import (
     FlumeResponse,
     Subscription,
     SubscriptionAlertInfo,
+    UsageAlert,
     UsageAlertQuery,
 )
 from pyflumeng.types import JSONDict, JSONValue, ResourceId
@@ -19,6 +20,15 @@ from pyflumeng.types import JSONDict, JSONValue, ResourceId
 def check_client(client: FlumeClient) -> None:
     path = "/devices"
     assert_type(client.list_devices(location=True, type=2), list[Device])
+    assert_type(client.get_device("meter", location=True), Device | None)
+    assert_type(
+        client.list_usage_alerts(flume_leak=True, sort_direction="DESC"),
+        list[UsageAlert],
+    )
+    assert_type(
+        client.list_subscriptions(notification_types=5, device_type=2),
+        list[Subscription],
+    )
     assert_type(client.list_all(path), list[FlumeModel])
     assert_type(client.list_all(path, model=Device), list[Device])
     assert_type(client.iter_pages(path, model=Device), Iterator[FlumeResponse[Device]])

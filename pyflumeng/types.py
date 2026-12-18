@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable, MutableMapping, Sequence
 from typing import (
     Dict,
     List,
+    Literal,
     Mapping,
     Protocol,
     TypedDict,
@@ -21,6 +22,53 @@ JSONList = List[JSONValue]
 ResourceId = Union[int, str]
 QueryParam = JSONPrimitive | Sequence[str | int | float]
 RequestParams = Mapping[str, QueryParam]
+
+
+class PageParams(TypedDict, total=False):
+    limit: int
+    offset: int
+    sort_field: str
+    sort_direction: Literal["ASC", "DESC", "asc", "desc"]
+
+
+class DeviceParams(PageParams, total=False):
+    user: bool
+    location: bool
+    list_shared: bool
+    primary_location: bool
+    location_id: ResourceId
+    type: Literal[1, 2]
+
+
+class LocationParams(PageParams, total=False):
+    list_shared: bool
+
+
+class NotificationParams(PageParams, total=False):
+    device_id: ResourceId
+    location_id: ResourceId
+    type: int
+    types: int
+    read: bool | None
+
+
+class AlertParams(PageParams, total=False):
+    device_id: ResourceId
+    flume_leak: bool
+
+
+class SubscriptionParams(PageParams, total=False):
+    alert_type: str
+    notification_types: int
+    notification_type: int
+    device_id: ResourceId
+    device_type: Literal[1, 2]
+    location_id: ResourceId
+
+
+class ContactParams(PageParams, total=False):
+    type: str
+    category: str
 
 
 class Readable(Protocol):
