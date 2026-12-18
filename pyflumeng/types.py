@@ -129,6 +129,6 @@ class FlumeToken(_RequiredFlumeToken, total=False):
     """OAuth token fields returned by Flume's Personal and Portal flows."""
 
     refresh_token: str
-    token_type: str
-    scope: str
-    expires_in: int
+    token_type: str | None
+    scope: str | None
+    expires_in: int | str | None

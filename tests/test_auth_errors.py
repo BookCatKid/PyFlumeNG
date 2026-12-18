@@ -137,3 +137,15 @@ def test_login_rate_limit_state(requests_mock):
     )
     auth = PersonalAuth("user", "password", "id", "secret")
     assert auth.rate_limit.remaining == 119
+
+
+def test_optional_token_metadata_is_preserved():
+    token = {
+        **CONST_FLUME_TOKEN,
+        "scope": None,
+        "expires_in": "3600",
+        "token_type": None,
+    }
+    auth = PersonalAuth("user", "password", "client", "secret", token)
+    assert auth.token == token
+    assert PortalAuth("user", "password", token).token == token

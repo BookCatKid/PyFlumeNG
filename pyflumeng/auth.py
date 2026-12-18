@@ -86,11 +86,8 @@ def _is_token(token: Mapping[str, object]) -> TypeGuard[FlumeToken]:
     access_token = token.get("access_token")
     if not isinstance(access_token, str) or not access_token:
         return False
-    for field in ("refresh_token", "token_type", "scope"):
-        if field in token and not isinstance(token[field], str):
-            raise FlumeResponseError(f"Invalid token field: {field}")
-    if "expires_in" in token and not isinstance(token["expires_in"], int):
-        raise FlumeResponseError("Invalid token field: expires_in")
+    if "refresh_token" in token and not isinstance(token["refresh_token"], str):
+        raise FlumeResponseError("Invalid token field: refresh_token")
     return True
 
 
