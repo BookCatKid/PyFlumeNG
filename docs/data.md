@@ -76,3 +76,36 @@ print(result[0].to_dict())
 ```
 
 These examples use `PersonalAuth`, but the same reads work with `PortalAuth`. Use `client.get_current_flow(device_id)` for current flow. Portal users can also retrieve classified usage with `list_spans()` and `get_usage_breakdown()`, described in the [client guide](client.md).
+
+## Query multiple sensors
+
+`query_many` groups requests by sensor, sends up to ten queries in each POST
+and returns named series in input order. An empty series has a key with an
+empty list. Missing response keys are omitted.
+
+```python
+from pyflumeng import UsageQuery
+
+series = client.query_many({
+    "home": UsageQuery(home_id, start, end, "HR", previous_period="P1D"),
+    "garden": UsageQuery(garden_id, start, end, "HR", operation="SUM"),
+})
+```
+
+## Export history
+
+Use device-local times without offsets. Like the portal dialog, the client
+rounds both bounds down to the output bucket and excludes the end. Hour
+exports contain minutes, day exports contain hours, week and month exports
+contain days, and year exports contain months. The client splits longer
+ranges automatically and raises an error if a requested window is missing.
+
+```python
+from pathlib import Path
+
+text = client.export_usage(sensor_id, "2026-01-01 00:00:00", "2026-02-01 00:00:00", "day")
+Path("usage.csv").write_text(text, encoding="utf-8", newline="")
+```
+
+CSV contains datetime and the selected unit. Use `format="json"` to keep
+all sample fields. Both formats are assembled in memory.
