@@ -5,7 +5,12 @@ from enum import Enum, IntFlag
 from math import floor
 from typing import Iterable, Optional, Sequence
 
-from .types import JSONDict, JSONList
+from .types import (
+    BudgetPayload,
+    DoNotAlertSchedulePayload,
+    SubscriptionPayload,
+    UsageAlertRulePayload,
+)
 
 
 class NotificationPreference(IntFlag):
@@ -81,7 +86,7 @@ def build_usage_alert_rule_payload(
     active: bool = True,
     shutoff_active: Optional[bool] = None,
     advanced_low_flow: bool = False,
-) -> JSONDict:
+) -> UsageAlertRulePayload:
     """Build a portal-valid usage-alert rule payload.
 
     ``duration`` and ``notify_every`` are minutes. The frontend's custom-rule
@@ -103,7 +108,7 @@ def build_usage_alert_rule_payload(
     if not advanced_low_flow and effective_notify_every < 2 * duration:
         raise ValueError("notify_every must be at least twice duration")
 
-    payload: JSONDict = {
+    payload: UsageAlertRulePayload = {
         "active": bool(active),
         "duration": int(duration),
         "notify_every": effective_notify_every,
@@ -128,7 +133,7 @@ def build_smart_leak_rule_payload(
     *,
     notify_every: int = 0,
     active: bool = True,
-) -> JSONDict:
+) -> UsageAlertRulePayload:
     """Build only the fields the portal edits on its built-in Smart Leak rule."""
     return build_usage_alert_rule_payload(
         "",
@@ -160,9 +165,9 @@ def _schedule_duration_minutes(start_time: str, end_time: str) -> float:
     return (end_seconds - start_seconds) / 60.0
 
 
-def _weekday_values(weekdays: Iterable[DoNotAlertWeekday | str]) -> JSONList:
+def _weekday_values(weekdays: Iterable[DoNotAlertWeekday | str]) -> list[str]:
     valid = {item.value for item in DoNotAlertWeekday}
-    result: JSONList = []
+    result: list[str] = []
     for item in weekdays:
         value = item.value if isinstance(item, DoNotAlertWeekday) else str(item).upper()
         if value not in valid:
@@ -183,7 +188,7 @@ def build_do_not_alert_schedule_payload(
     interval: int = 1,
     description: str = "",
     span_types: Optional[Sequence[str]] = None,
-) -> JSONDict:
+) -> DoNotAlertSchedulePayload:
     """Build the weekly schedule object submitted by the portal form."""
     _validate_name(name)
     if interval < 1 or interval > 10:
@@ -193,7 +198,7 @@ def build_do_not_alert_schedule_payload(
     if _schedule_duration_minutes(normalized_start, normalized_end) < 4:
         raise ValueError("end_time must be at least 4 minutes after start_time")
 
-    payload: JSONDict = {
+    payload: DoNotAlertSchedulePayload = {
         "name": name,
         "description": description,
         "start_time": normalized_start,
@@ -210,7 +215,7 @@ def build_do_not_alert_schedule_payload(
         },
     }
     if span_types:
-        values: JSONList = [value for value in span_types if value]
+        values: list[str] = [value for value in span_types if value]
         if values:
             payload["span_types"] = values
     return payload
@@ -223,7 +228,7 @@ def build_budget_payload(
     *,
     threshold_percentages: Sequence[float] = (75, 100),
     recur_multiplier: int = 1,
-) -> JSONDict:
+) -> BudgetPayload:
     """Build a budget payload using the portal's percentage-to-usage conversion."""
     _validate_name(name)
     numeric_value = float(value)
@@ -245,7 +250,9 @@ def build_budget_payload(
     }
 
 
-def build_emergency_contact_payload(contact_name: str, email_address: str) -> JSONDict:
+def build_emergency_contact_payload(
+    contact_name: str, email_address: str
+) -> SubscriptionPayload:
     """Build the exact subscription payload used for portal emergency contacts."""
     _validate_name(contact_name)
     if not isinstance(email_address, str) or "@" not in email_address:

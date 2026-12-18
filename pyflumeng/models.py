@@ -1010,11 +1010,20 @@ class LocationAccess(FlumeModel):
     }
 
 
+class IntegrationInfo(FlumeModel):
+    """Integration details reported by the device."""
+
+    state: str | None
+
+    defaults = {"state": None}
+
+
 class Integration(FlumeModel):
     """External device integration, including shutoff valves."""
 
     id: Optional[ResourceId]
     type: Optional[str]
+    info: IntegrationInfo | None
     state: JSONValue
     status: JSONValue
     device_id: Optional[ResourceId]
@@ -1022,10 +1031,13 @@ class Integration(FlumeModel):
     defaults = {
         "id": None,
         "type": None,
+        "info": None,
         "state": None,
         "status": None,
         "device_id": None,
     }
+
+    nested = {"info": IntegrationInfo}
 
 
 class SpanDataPoint(FlumeModel):
@@ -1200,7 +1212,15 @@ class Insurer(FlumeModel):
 
 
 class ApiClient(FlumeModel):
-    """Undocumented API-client metadata; all returned fields remain accessible."""
+    """Personal API client displayed in the customer portal."""
+
+    name: str | None
+    secret: str | None
+
+    defaults = {"name": None, "secret": None}
+
+    def __repr__(self) -> str:
+        return f"ApiClient(name={self.name!r})"
 
 
 class ProService(FlumeModel):

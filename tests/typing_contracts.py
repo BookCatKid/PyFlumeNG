@@ -5,16 +5,32 @@ from io import BytesIO
 from typing import assert_type
 
 from pyflumeng import (
+    BudgetPeriod,
     Device,
     FlumeClient,
     FlumeModel,
     FlumeResponse,
+    Integration,
+    IntegrationInfo,
+    Leak,
     Subscription,
     SubscriptionAlertInfo,
     UsageAlert,
     UsageAlertQuery,
+    build_budget_payload,
+    build_do_not_alert_schedule_payload,
+    build_emergency_contact_payload,
+    build_usage_alert_rule_payload,
 )
-from pyflumeng.types import JSONDict, JSONValue, ResourceId
+from pyflumeng.types import (
+    BudgetPayload,
+    DoNotAlertSchedulePayload,
+    JSONDict,
+    JSONValue,
+    ResourceId,
+    SubscriptionPayload,
+    UsageAlertRulePayload,
+)
 
 
 def check_client(client: FlumeClient) -> None:
@@ -29,6 +45,26 @@ def check_client(client: FlumeClient) -> None:
         client.list_subscriptions(notification_types=5, device_type=2),
         list[Subscription],
     )
+    assert_type(
+        client.list_integrations("meter", type="SHUTOFF_VALVE"), list[Integration]
+    )
+    assert_type(client.list_leaks("meter", read=False), list[Leak])
+    valve = client.list_shutoff_integrations("meter")[0]
+    assert_type(valve.info, IntegrationInfo | None)
+    if valve.info is not None:
+        assert_type(valve.info.state, str | None)
+    client.get_usage_history(
+        "meter",
+        "start",
+        None,
+        "min",
+        operation="AVG",
+        units="liters",
+        sort_direction="desc",
+    )
+    api_client = client.list_clients(limit=1)[0]
+    assert_type(api_client.name, str | None)
+    assert_type(api_client.secret, str | None)
     assert_type(client.list_all(path), list[FlumeModel])
     assert_type(client.list_all(path, model=Device), list[Device])
     assert_type(client.iter_pages(path, model=Device), Iterator[FlumeResponse[Device]])
@@ -46,3 +82,24 @@ def check_client(client: FlumeClient) -> None:
 def check_models(subscription: Subscription, query: UsageAlertQuery) -> None:
     assert_type(subscription.alert_info, SubscriptionAlertInfo | str | None)
     assert_type(query.device_id, list[ResourceId])
+
+
+def check_portal_writes(client: FlumeClient) -> None:
+    budget = build_budget_payload("Garden", BudgetPeriod.MONTHLY, 500)
+    assert_type(budget, BudgetPayload)
+    client.create_budget("meter", budget)
+    client.update_budget("meter", 1, {"value": 400})
+
+    rule = build_usage_alert_rule_payload("Leak", 1.5, 15)
+    assert_type(rule, UsageAlertRulePayload)
+    client.create_usage_alert_rule("meter", rule)
+    client.update_usage_alert_rule("meter", 1, {"shutoff_config": {"active": True}})
+
+    schedule = build_do_not_alert_schedule_payload("Garden", "07:00", "08:00", ["MO"])
+    assert_type(schedule, DoNotAlertSchedulePayload)
+    client.create_do_not_alert_schedule("meter", schedule)
+
+    contact = build_emergency_contact_payload("Ada", "ada@example.com")
+    assert_type(contact, SubscriptionPayload)
+    client.create_location_subscription(1, contact)
+    client.update_location(1, {"away_mode": True})
