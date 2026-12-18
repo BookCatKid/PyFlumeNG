@@ -88,8 +88,10 @@ from .types import (
     AlertParams,
     ContactParams,
     DeviceParams,
+    IntegrationParams,
     JSONDict,
     JSONValue,
+    LeakParams,
     LocationParams,
     NotificationParams,
     PageParams,
@@ -1019,7 +1021,9 @@ class FlumeClient:
             device_id, rule_id, {"active": bool(active)}
         )
 
-    def list_leaks(self, device_id: ResourceId, **params: QueryParam) -> List[Leak]:
+    def list_leaks(
+        self, device_id: ResourceId, **params: Unpack[LeakParams]
+    ) -> List[Leak]:
         """Return leak-status records, including subsequent pages."""
         params.setdefault("sort_direction", "ASC")
         return self.list_all(
@@ -1252,7 +1256,7 @@ class FlumeClient:
     def list_do_not_alert_schedules(
         self,
         device_id: ResourceId,
-        **params: QueryParam,
+        **params: Unpack[PageParams],
     ) -> List[DoNotAlertSchedule]:
         return self.list_all(
             self._user_path("/devices/{0}/do-not-alert-schedules".format(device_id)),
@@ -1427,7 +1431,7 @@ class FlumeClient:
     def list_location_access(
         self,
         location_id: ResourceId,
-        **params: QueryParam,
+        **params: Unpack[PageParams],
     ) -> List[LocationAccess]:
         return self.list_all(
             self._user_path("/locations/{0}/access".format(location_id)),
@@ -1480,7 +1484,7 @@ class FlumeClient:
         return self.revoke_location_access(location_id, access_id)
 
     def list_integrations(
-        self, device_id: ResourceId, **params: QueryParam
+        self, device_id: ResourceId, **params: Unpack[IntegrationParams]
     ) -> List[Integration]:
         return self.list_all(
             self._user_path("/devices/{0}/integrations".format(device_id)),
@@ -1551,11 +1555,7 @@ class FlumeClient:
 
     def list_shutoff_integrations(self, device_id: ResourceId) -> List[Integration]:
         """List portal shutoff-valve integrations."""
-        return self.list_all(
-            self._user_path("/devices/{0}/integrations".format(device_id)),
-            {"type": "SHUTOFF_VALVE"},
-            Integration,
-        )
+        return self.list_integrations(device_id, type="SHUTOFF_VALVE")
 
     def list_spans(
         self,
@@ -1607,7 +1607,7 @@ class FlumeClient:
         return self.update_span(device_id, span_id, {"type": span_type})
 
     def list_span_types(
-        self, location_id: ResourceId, **params: QueryParam
+        self, location_id: ResourceId, **params: Unpack[PageParams]
     ) -> List[SpanType]:
         return self.list_all(
             self._user_path("/locations/{0}/span-types".format(location_id)),
@@ -1850,7 +1850,7 @@ class FlumeClient:
     def list_purchase_options(
         self,
         device_id: ResourceId,
-        **params: QueryParam,
+        **params: Unpack[PageParams],
     ) -> List[PurchaseOption]:
         return self.list_all(
             self._user_path("/devices/{0}/purchase-options".format(device_id)),
@@ -1858,13 +1858,13 @@ class FlumeClient:
             PurchaseOption,
         )
 
-    def list_pro_services(self, **params: QueryParam) -> List[ProService]:
+    def list_pro_services(self, **params: Unpack[PageParams]) -> List[ProService]:
         return self.list_all("/pro-services", params, ProService)
 
-    def list_insurers(self, **params: QueryParam) -> List[Insurer]:
+    def list_insurers(self, **params: Unpack[PageParams]) -> List[Insurer]:
         return self.list_all("/insurers", params, Insurer)
 
-    def list_clients(self, **params: QueryParam) -> List[ApiClient]:
+    def list_clients(self, **params: Unpack[PageParams]) -> List[ApiClient]:
         return self.list_all(self._user_path("/clients"), params, ApiClient)
 
     def create_client(self, payload: Optional[JSONDict] = None) -> JSONValue:

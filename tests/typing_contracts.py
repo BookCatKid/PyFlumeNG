@@ -9,6 +9,8 @@ from pyflumeng import (
     FlumeClient,
     FlumeModel,
     FlumeResponse,
+    Integration,
+    Leak,
     Subscription,
     SubscriptionAlertInfo,
     UsageAlert,
@@ -29,6 +31,13 @@ def check_client(client: FlumeClient) -> None:
         client.list_subscriptions(notification_types=5, device_type=2),
         list[Subscription],
     )
+    assert_type(
+        client.list_integrations("meter", type="SHUTOFF_VALVE"), list[Integration]
+    )
+    assert_type(client.list_leaks("meter", read=False), list[Leak])
+    api_client = client.list_clients(limit=1)[0]
+    assert_type(api_client.name, str | None)
+    assert_type(api_client.secret, str | None)
     assert_type(client.list_all(path), list[FlumeModel])
     assert_type(client.list_all(path, model=Device), list[Device])
     assert_type(client.iter_pages(path, model=Device), Iterator[FlumeResponse[Device]])

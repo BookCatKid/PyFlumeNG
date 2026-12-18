@@ -1200,7 +1200,12 @@ class Insurer(FlumeModel):
 
 
 class ApiClient(FlumeModel):
-    """Undocumented API-client metadata; all returned fields remain accessible."""
+    """Personal API client displayed in the customer portal."""
+
+    name: str | None
+    secret: str | None
+
+    defaults = {"name": None, "secret": None}
 
 
 class ProService(FlumeModel):

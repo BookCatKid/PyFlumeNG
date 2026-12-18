@@ -40,6 +40,14 @@ class DeviceParams(PageParams, total=False):
     type: Literal[1, 2]
 
 
+class IntegrationParams(PageParams, total=False):
+    type: str
+
+
+class LeakParams(PageParams, total=False):
+    read: bool
+
+
 class LocationParams(PageParams, total=False):
     list_shared: bool
 

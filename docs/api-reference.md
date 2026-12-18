@@ -104,7 +104,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Update Smart Leak without sending fields the portal intentionally omits.
 - `delete_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId) -> JSONValue`
 - `set_usage_alert_rule_active(device_id: ResourceId, rule_id: ResourceId, active: bool) -> JSONValue`
-- `list_leaks(device_id: ResourceId, **params: QueryParam) -> List[Leak]`
+- `list_leaks(device_id: ResourceId, **params: Unpack[LeakParams]) -> List[Leak]`
   Return leak-status records, including subsequent pages.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId = 'active') -> Optional[Leak]`
   Fetch a leak, defaulting to the device's current leak status.
@@ -136,7 +136,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Delete an emergency contact through its subscription resource.
 - `create_stripe_portal(return_url: str) -> JSONValue`
 - `subscribe(return_url: str) -> JSONValue`
-- `list_do_not_alert_schedules(device_id: ResourceId, **params: QueryParam) -> List[DoNotAlertSchedule]`
+- `list_do_not_alert_schedules(device_id: ResourceId, **params: Unpack[PageParams]) -> List[DoNotAlertSchedule]`
 - `get_do_not_alert_schedule(device_id: ResourceId, schedule_id: ResourceId) -> Optional[DoNotAlertSchedule]`
   Fetch one Do Not Alert schedule.
 - `create_do_not_alert_schedule(device_id: ResourceId, payload: JSONDict) -> JSONValue`
@@ -150,7 +150,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `toggle_usage_alert_schedule(device_id: ResourceId, rule_id: ResourceId, schedule_id: ResourceId, active: bool) -> JSONValue`
   Associate a DNA schedule with a rule and set its active state.
 - `update_rule_shutoff_config(device_id: ResourceId, rule_id: ResourceId, payload: JSONDict) -> JSONValue`
-- `list_location_access(location_id: ResourceId, **params: QueryParam) -> List[LocationAccess]`
+- `list_location_access(location_id: ResourceId, **params: Unpack[PageParams]) -> List[LocationAccess]`
 - `get_location_access(location_id: ResourceId, access_id: ResourceId) -> Optional[LocationAccess]`
 - `grant_location_access(location_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `share_location(location_id: ResourceId, email_address: str) -> JSONValue`
@@ -158,7 +158,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `revoke_location_access(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
 - `unshare_location(location_id: ResourceId, access_id: ResourceId) -> JSONValue`
   Revoke a shared-access record.
-- `list_integrations(device_id: ResourceId, **params: QueryParam) -> List[Integration]`
+- `list_integrations(device_id: ResourceId, **params: Unpack[IntegrationParams]) -> List[Integration]`
 - `get_integration(device_id: ResourceId, integration_id: ResourceId) -> Optional[Integration]`
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
 - `refresh_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
@@ -171,7 +171,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `update_span(device_id: ResourceId, span_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str) -> JSONValue`
   Set a span's type using the portal's exact payload shape.
-- `list_span_types(location_id: ResourceId, **params: QueryParam) -> List[SpanType]`
+- `list_span_types(location_id: ResourceId, **params: Unpack[PageParams]) -> List[SpanType]`
 - `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
   Aggregate classified spans into portal-style usage categories.
 - `submit_feedback(device_id: ResourceId, payload: JSONDict) -> JSONValue`
@@ -182,10 +182,10 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `initiate_accuracy_conversation(payload: JSONDict) -> JSONValue`
 - `start_accuracy_conversation(message: str, since_url: str, since_datetime: str, since_reading: float, until_url: str, until_datetime: str, until_reading: float, units: str, reading_diff: float, queried_diff: float, accuracy: float) -> JSONValue`
   Start the portal's accuracy-support conversation payload.
-- `list_purchase_options(device_id: ResourceId, **params: QueryParam) -> List[PurchaseOption]`
-- `list_pro_services(**params: QueryParam) -> List[ProService]`
-- `list_insurers(**params: QueryParam) -> List[Insurer]`
-- `list_clients(**params: QueryParam) -> List[ApiClient]`
+- `list_purchase_options(device_id: ResourceId, **params: Unpack[PageParams]) -> List[PurchaseOption]`
+- `list_pro_services(**params: Unpack[PageParams]) -> List[ProService]`
+- `list_insurers(**params: Unpack[PageParams]) -> List[Insurer]`
+- `list_clients(**params: Unpack[PageParams]) -> List[ApiClient]`
 - `create_client(payload: Optional[JSONDict] = None) -> JSONValue`
 - `list_contacts(**params: Unpack[ContactParams]) -> List[Contact]`
 - `raw_response(method: str, path: str, **kwargs: Unpack[RequestOptions]) -> Response`
@@ -807,9 +807,12 @@ Insurer metadata returned by the root insurer list.
 
 ### `ApiClient`
 
-Undocumented API-client metadata; all returned fields remain accessible.
+Personal API client displayed in the customer portal.
 
-Flume does not publish a stable field schema for this resource. The model intentionally remains open and preserves every key returned by the API.
+| Field | Type |
+| --- | --- |
+| `name` | `str | None` |
+| `secret` | `str | None` |
 
 ### `ProService`
 
