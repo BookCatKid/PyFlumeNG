@@ -478,7 +478,7 @@ Known fields in the portal notification ``extra`` object.
 | Field | Type |
 | --- | --- |
 | `advanced_low_flow` | `bool` |
-| `leak_id` | `ResourceId | None` |
+| `leak_id` | `ResourceId \| None` |
 | `budget_start` | `Optional[str]` |
 | `budget_type` | `Optional[str]` |
 | `event_rule_name` | `Optional[str]` |
@@ -806,9 +806,9 @@ Graph window supplied with a leak event.
 | --- | --- |
 | `since_datetime` | `str` |
 | `until_datetime` | `str` |
-| `bucket` | `Bucket | None` |
+| `bucket` | `Bucket \| None` |
 | `group_multiplier` | `int` |
-| `tz` | `str | None` |
+| `tz` | `str \| None` |
 
 ### `Leak`
 
@@ -816,17 +816,19 @@ Current status or an individual smart leak event.
 
 | Field | Type |
 | --- | --- |
-| `id` | `ResourceId | None` |
-| `leak_id` | `ResourceId | None` |
-| `device_id` | `ResourceId | None` |
-| `created_datetime` | `str | None` |
-| `start_datetime` | `str | None` |
-| `end_datetime` | `str | None` |
-| `total_gpm` | `str | float | None` |
-| `total_gallons` | `str | float | None` |
-| `recent_usage_query` | `LeakQuery | None` |
+| `id` | `ResourceId \| None` |
+| `leak_id` | `ResourceId \| None` |
+| `device_id` | `ResourceId \| None` |
+| `created_datetime` | `str \| None` |
+| `start_datetime` | `str \| None` |
+| `end_datetime` | `str \| None` |
+| `total_gpm` | `str \| float \| None` |
+| `total_gallons` | `str \| float \| None` |
+| `recent_usage_query` | `LeakQuery \| None` |
 | `expected_usage_config_enabled` | `bool` |
 | `suppressed` | `bool` |
+| `active` | `bool` |
+| `duration` | `timedelta \| None` |
 
 ### `PurchaseOption`
 

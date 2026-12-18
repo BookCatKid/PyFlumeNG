@@ -1742,3 +1742,14 @@ def test_aggregate_response_shapes(portal, requests_mock):
     assert portal.get_notification_usage_detail(alert).average == 2
     requests_mock.get(ROOT + "/devices/d/spans", json={"data": []})
     assert portal.get_usage_breakdown("d", start, end).total_usage == 3
+
+
+def test_closed_leak_is_still_accessible_from_alert(portal, requests_mock):
+    url = ROOT + "/devices/d/leaks/"
+    requests_mock.get(url + "active", json={"data": [{"active": True, "leak_id": 0}]})
+    requests_mock.get(
+        url + "0", json={"data": [{"end_datetime": "2026-12-01T19:00:00Z"}]}
+    )
+    assert portal.get_active_leak("d") is None
+    alert = Notification(device_id="d", extra={"advanced_low_flow": True, "leak_id": 0})
+    assert portal.get_notification_leak(alert).active is False

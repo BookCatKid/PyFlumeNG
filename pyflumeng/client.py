@@ -1088,7 +1088,9 @@ class FlumeClient:
             return None
         if status.leak_id is None:
             raise FlumeResponseError("Active leak status is missing leak_id")
-        return self.get_leak(device_id, status.leak_id)
+        event = self.get_leak(device_id, status.leak_id)
+        # The leak may have ended between the status and detail requests.
+        return event if event is not None and event.active else None
 
     def get_notification_leak(self, notification: Notification) -> Leak | None:
         """Open the exact leak linked by a smart alert, including completed events."""
@@ -1096,7 +1098,8 @@ class FlumeClient:
         if (
             extra is None
             or extra.advanced_low_flow is not True
-            or not extra.leak_id
+            or extra.leak_id is None
+            or extra.leak_id == ""
             or notification.device_id is None
         ):
             return None
