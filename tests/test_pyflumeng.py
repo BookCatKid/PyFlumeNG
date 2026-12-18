@@ -1806,8 +1806,9 @@ def test_dashboard_profile():
         },
     )
     assert loc.dashboard_appliances == ["all", "outdoor", "indoor", "softener"]
-    loc.features.disaggregation = "BACKGROUND"
-    assert loc.dashboard_appliances == ["all"]
+    for status in ("OFF", "BACKGROUND", "DISABLED"):
+        loc.features.disaggregation = status
+        assert loc.dashboard_appliances == ["all"]
     assert pyflumeng.UsageSample({"value": 10, "types": {"outdoor": 12}}).chart_values(
         "indoor"
     ) == {"indoor": 0}
@@ -1833,7 +1834,9 @@ def test_event_review(portal, requests_mock, end, expected):
         },
     )
     event = portal.list_spans("d", "2026-01-01 10:00:00", "2026-01-01 11:00:00")[0]
-    assert "irrigation" not in requests_mock.last_request.qs["types"][0]
+    assert parse_qs(urlsplit(requests_mock.last_request.url).query)["types"] == [
+        "OUTDOOR,INDOOR,SHOWER,TOILET,SOFTENER,CLOTHES_WASHER,DISH_WASHER,POOL,REVERSE_OSMOSIS"
+    ]
     assert [p.value for p in event.chart_data] == expected
     assert len(event.data) == 13
     label = pyflumeng.SpanType(name="OUTDOOR", can_view=True, can_relabel=False)
