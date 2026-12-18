@@ -266,8 +266,70 @@ class AccuracyConversationPayload(MeterReadingsPayload):
     accuracy: float
 
 
+LeakAnswer = Literal["YES", "NO", "UNSURE", "NOT_APPLICABLE"]
+DiscoveryTime = Literal[
+    "ONE_HOUR", "ONE_DAY", "ONE_WEEK", "ONE_MONTH", "LONGER", "NOT_APPLICABLE"
+]
+
+
+class FeedbackDetails(TypedDict, total=False):
+    category: str
+    feedback: str
+    needs_plumber: Literal["YES", "NO"]
+
+
+class ConfirmedLeakFeedback(FeedbackDetails):
+    classification: Literal["LEAK"]
+    discovery_time: NotRequired[DiscoveryTime]
+    is_damaging: NotRequired[LeakAnswer]
+    flume_assisted: NotRequired[LeakAnswer]
+
+
+class UnintentionalUsageFeedback(FeedbackDetails):
+    classification: Literal["UNINTENTIONAL"]
+    discovery_time: NotRequired[DiscoveryTime]
+    is_helpful: NotRequired[bool]
+
+
+class NonLeakFeedback(FeedbackDetails):
+    classification: Literal["NOT_LEAK"]
+    is_helpful: NotRequired[bool]
+
+
+LeakFeedbackPayload = (
+    ConfirmedLeakFeedback | UnintentionalUsageFeedback | NonLeakFeedback
+)
+
+
+class ExpectedUsagePayload(TypedDict):
+    enabled: bool
+    origin: Literal["SETTINGS", "FEEDBACK"]
+    duration_backstop: int
+    anchor_leak_id: NotRequired[int]
+    anchor_category: NotRequired[str]
+    anchor_start_datetime: NotRequired[str]
+    anchor_gpm: NotRequired[float]
+
+
+class MeterPayload(TypedDict, total=False):
+    id: int
+    location_id: int
+    image: str
+    text: list[str]
+    brand: str
+    model: str
+    size: str
+    visibility: Literal["CLEAR", "UNCLEAR"]
+    compatibility: Literal["COMPATIBLE", "INCOMPATIBLE", "UNKNOWN"]
+    url: str
+    message: str
+
+
 RequestJSON = (
     JSONValue
+    | ExpectedUsagePayload
+    | LeakFeedbackPayload
+    | MeterPayload
     | AccuracyConversationPayload
     | BudgetPayload
     | DoNotAlertSchedulePayload

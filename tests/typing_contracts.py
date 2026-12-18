@@ -6,12 +6,15 @@ from typing import assert_type
 
 from pyflumeng import (
     BudgetPeriod,
+    CreatedResource,
+    DataTransferStatus,
     Device,
     DeviceProblem,
     FlumeClient,
     FlumeModel,
     FlumeResponse,
     Integration,
+    IntegrationAuthorization,
     IntegrationInfo,
     Leak,
     LeakCategory,
@@ -19,6 +22,7 @@ from pyflumeng import (
     LeakFinder,
     LeakQuery,
     MeterDefinition,
+    MeterInfo,
     OrientationStatus,
     Subscription,
     SubscriptionAlertInfo,
@@ -138,3 +142,37 @@ def check_portal_writes(client: FlumeClient) -> None:
     assert_type(contact, SubscriptionPayload)
     client.create_location_subscription(1, contact)
     client.update_location(1, {"away_mode": True})
+
+
+def check_android_writes(client: FlumeClient, leak: Leak) -> None:
+    assert_type(
+        client.submit_leak_feedback(
+            leak, {"classification": "LEAK", "is_damaging": "NO"}
+        ),
+        CreatedResource | None,
+    )
+    client.submit_leak_feedback(
+        leak, {"classification": "NOT_LEAK", "is_helpful": False}
+    )
+    client.submit_leak_feedback(
+        leak, {"classification": "UNINTENTIONAL", "discovery_time": "ONE_DAY"}
+    )
+    client.update_expected_usage_config(
+        "d",
+        1,
+        {
+            "enabled": True,
+            "origin": "FEEDBACK",
+            "duration_backstop": 24,
+            "anchor_leak_id": 2,
+        },
+    )
+    assert_type(client.start_data_transfer(1, 2), DataTransferStatus | None)
+    assert_type(client.check_meter_compatibility({"text": ["brand"]}), MeterInfo | None)
+    auth = client.authenticate_integration(1, code="code", state="state")
+    assert_type(auth, IntegrationAuthorization | None)
+    if auth and auth.auth and auth.devices:
+        assert_type(
+            client.establish_integration("d", 1, auth.auth, auth.devices[0]),
+            CreatedResource | None,
+        )

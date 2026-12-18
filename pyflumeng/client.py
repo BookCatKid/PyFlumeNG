@@ -43,6 +43,7 @@ from .models import (
     Budget,
     CompatibilityCheck,
     Contact,
+    CreatedResource,
     CurrentFlow,
     DataTransferStatus,
     Device,
@@ -51,6 +52,9 @@ from .models import (
     FlumeResponse,
     Insurer,
     Integration,
+    IntegrationAuth,
+    IntegrationAuthorization,
+    IntegrationDevice,
     IntegrationProduct,
     Leak,
     LeakCategory,
@@ -60,6 +64,7 @@ from .models import (
     LocationOrder,
     LocationProfiles,
     MeterDefinition,
+    MeterInfo,
     Notification,
     NotificationUsageDetail,
     OrientationStatus,
@@ -110,16 +115,19 @@ from .types import (
     DeviceParams,
     DoNotAlertSchedulePayload,
     EmailPayload,
+    ExpectedUsagePayload,
     FeedbackPayload,
     IntegrationParams,
     JSONDict,
     JSONValue,
+    LeakFeedbackPayload,
     LeakHistoryParams,
     LeakParams,
     LocationAccessPayload,
     LocationParams,
     LocationPayload,
     MeterAccuracyPayload,
+    MeterPayload,
     NotificationParams,
     NotificationPayload,
     Operation,
@@ -899,6 +907,27 @@ class FlumeClient:
         """Read monthly and lifetime referral counts and sharing links."""
         return self.data_one("GET", self._user_path("/referrals"), ReferralSummary)
 
+    def start_data_transfer(
+        self,
+        source_location_id: ResourceId,
+        destination_location_id: int,
+        *,
+        delete_old_location: bool = False,
+    ) -> DataTransferStatus | None:
+        """Transfer history to another location. Keep the source by default."""
+        self._require_capability("portal_writes")
+        if str(source_location_id) == str(destination_location_id):
+            raise ValueError("Source and destination locations must differ")
+        return self.data_one(
+            "POST",
+            self._user_path(f"/locations/{source_location_id}/data-transfer"),
+            DataTransferStatus,
+            json={
+                "dest_location_id": destination_location_id,
+                "delete_old_location": delete_old_location,
+            },
+        )
+
     def get_data_transfer_status(
         self, location_id: ResourceId, job_id: str
     ) -> DataTransferStatus | None:
@@ -986,6 +1015,11 @@ class FlumeClient:
             self._user_path("/notifications/{0}".format(notification_id)),
             json=payload,
         )
+
+    def delete_all_notifications(self) -> None:
+        """Delete the entire notification history for this account."""
+        self._require_capability("portal_writes")
+        self.request("DELETE", self._user_path("/notifications"))
 
     def delete_notification(self, notification_id: ResourceId) -> JSONValue:
         self._require_capability("portal_writes")
@@ -1271,6 +1305,37 @@ class FlumeClient:
             self._user_path(f"/devices/{device_id}/leaks"),
             Leak,
             params={"limit": 1, "sort_field": "id", "sort_direction": "DESC"},
+        )
+
+    def submit_leak_feedback(
+        self, leak: Leak, payload: LeakFeedbackPayload
+    ) -> CreatedResource | None:
+        """Create feedback or edit the answers attached to a fetched leak."""
+        self._require_capability("portal_writes")
+        if leak.device_id is None or leak.id is None:
+            raise ValueError("Leak feedback requires a device ID and leak event ID")
+        path = self._user_path(f"/devices/{leak.device_id}/leaks/{leak.id}/feedback")
+        if leak.feedback is None:
+            return self.data_one("POST", path, CreatedResource, json=payload)
+        self.request("PATCH", path, json=payload)
+        return None
+
+    def dismiss_leak_feedback(self, device_id: ResourceId) -> None:
+        """Dismiss the device's current feedback prompt."""
+        self._require_capability("portal_writes")
+        self.request("POST", self._user_path(f"/devices/{device_id}/leaks/dismiss"))
+
+    def update_expected_usage_config(
+        self, device_id: ResourceId, rule_id: ResourceId, payload: ExpectedUsagePayload
+    ) -> None:
+        """Change the expected usage settings on one smart leak rule."""
+        self._require_capability("portal_writes")
+        self.request(
+            "PATCH",
+            self._user_path(
+                f"/devices/{device_id}/rules/usage-alerts/{rule_id}/expected-usage-config"
+            ),
+            json=payload,
         )
 
     def get_leak_finder(self, location_id: ResourceId) -> LeakFinder | None:
@@ -1856,6 +1921,64 @@ class FlumeClient:
             "/integration-products", {"name": name}, IntegrationProduct
         )
 
+    def authenticate_integration(
+        self, product_id: int, *, code: str, state: str
+    ) -> IntegrationAuthorization | None:
+        """Exchange the provider callback for the devices available to link."""
+        self._require_capability("portal_writes")
+        return self.data_one(
+            "POST",
+            f"/integration-products/{product_id}/authenticate",
+            IntegrationAuthorization,
+            json={"code": code, "state": state},
+        )
+
+    def establish_integration(
+        self,
+        device_id: ResourceId,
+        product_id: int,
+        auth: IntegrationAuth,
+        device: IntegrationDevice,
+    ) -> CreatedResource | None:
+        """Link one selected provider device to a Flume sensor."""
+        self._require_capability("portal_writes")
+        return self.data_one(
+            "POST",
+            self._user_path(f"/devices/{device_id}/integrations"),
+            CreatedResource,
+            json={
+                "product_id": product_id,
+                "auth": auth.to_dict(),
+                "device": device.to_dict(),
+            },
+        )
+
+    def upload_integration_image(
+        self, device_id: ResourceId, integration_id: ResourceId, image: str
+    ) -> None:
+        """Upload a base64-encoded installation photo for verification."""
+        self._require_capability("portal_writes")
+        self.request(
+            "POST",
+            self._user_path(
+                f"/devices/{device_id}/integrations/{integration_id}/image"
+            ),
+            json={"image": image},
+        )
+
+    def verify_integration(
+        self, device_id: ResourceId, integration_id: ResourceId, *, insurer_id: int
+    ) -> None:
+        """Submit the installation for verification with the selected insurer."""
+        self._require_capability("portal_writes")
+        self.request(
+            "POST",
+            self._user_path(
+                f"/devices/{device_id}/integrations/{integration_id}/verify"
+            ),
+            json={"insurer_id": insurer_id},
+        )
+
     def list_integrations(
         self, device_id: ResourceId, **params: Unpack[IntegrationParams]
     ) -> List[Integration]:
@@ -2180,6 +2303,32 @@ class FlumeClient:
             "/meter-definitions",
             {"brand": brand, "size": size, "check_no_size": True},
             MeterDefinition,
+        )
+
+    def check_meter_compatibility(self, payload: MeterPayload) -> MeterInfo | None:
+        """Check a meter using a base64 image or recognized text."""
+        self._require_capability("portal_writes")
+        return self.data_one("POST", "/meters/compatibility", MeterInfo, json=payload)
+
+    def upload_meter_information(
+        self, device_id: ResourceId, payload: MeterPayload
+    ) -> MeterInfo | None:
+        """Save installation details for the meter associated with a sensor."""
+        self._require_capability("portal_writes")
+        return self.data_one(
+            "POST",
+            self._user_path(f"/devices/{device_id}/meters"),
+            MeterInfo,
+            json=payload,
+        )
+
+    def start_orientation(self, device_id: ResourceId, *, installing: bool) -> None:
+        """Start orientation during installation or troubleshooting."""
+        self._require_capability("portal_writes")
+        self.request(
+            "POST",
+            self._user_path(f"/devices/{device_id}/orient"),
+            json={"installing": installing},
         )
 
     def get_orientation_status(self, device_id: ResourceId) -> OrientationStatus | None:

@@ -81,6 +81,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Look up the order associated with this installation.
 - `get_referrals() -> ReferralSummary | None`
   Read monthly and lifetime referral counts and sharing links.
+- `start_data_transfer(source_location_id: ResourceId, destination_location_id: int, *, delete_old_location: bool = False) -> DataTransferStatus | None`
+  Transfer history to another location. Keep the source by default.
 - `get_data_transfer_status(location_id: ResourceId, job_id: str) -> DataTransferStatus | None`
   Read progress for an existing transfer without starting a new one.
 - `get_location_profiles() -> Optional[LocationProfiles]`
@@ -96,6 +98,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_notification(notification_id: ResourceId) -> Optional[Notification]`
   Return one notification by ID using the collection route.
 - `update_notification(notification_id: ResourceId, payload: NotificationPayload) -> JSONValue`
+- `delete_all_notifications() -> None`
+  Delete the entire notification history for this account.
 - `delete_notification(notification_id: ResourceId) -> JSONValue`
 - `set_notification_read(notification_id: ResourceId, read: bool = True) -> JSONValue`
   Set notification read state using the portal's frontend payload.
@@ -123,6 +127,12 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Read all leak events, newest first. Limit sets the page size.
 - `get_latest_leak(device_id: ResourceId) -> Leak | None`
   Fetch the dashboard's most recent leak, including ended leaks.
+- `submit_leak_feedback(leak: Leak, payload: LeakFeedbackPayload) -> CreatedResource | None`
+  Create feedback or edit the answers attached to a fetched leak.
+- `dismiss_leak_feedback(device_id: ResourceId) -> None`
+  Dismiss the device's current feedback prompt.
+- `update_expected_usage_config(device_id: ResourceId, rule_id: ResourceId, payload: ExpectedUsagePayload) -> None`
+  Change the expected usage settings on one smart leak rule.
 - `get_leak_finder(location_id: ResourceId) -> LeakFinder | None`
   Read the initial checks and grouped troubleshooting guides.
 - `list_leak_categories(location_id: ResourceId) -> list[LeakCategory]`
@@ -193,6 +203,14 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Pass the shared user’s user_id as access_id, not the access row id.
 - `list_integration_products(name: str) -> list[IntegrationProduct]`
   Look up integration setup links by product name, such as YoLink Valve.
+- `authenticate_integration(product_id: int, *, code: str, state: str) -> IntegrationAuthorization | None`
+  Exchange the provider callback for the devices available to link.
+- `establish_integration(device_id: ResourceId, product_id: int, auth: IntegrationAuth, device: IntegrationDevice) -> CreatedResource | None`
+  Link one selected provider device to a Flume sensor.
+- `upload_integration_image(device_id: ResourceId, integration_id: ResourceId, image: str) -> None`
+  Upload a base64-encoded installation photo for verification.
+- `verify_integration(device_id: ResourceId, integration_id: ResourceId, *, insurer_id: int) -> None`
+  Submit the installation for verification with the selected insurer.
 - `list_integrations(device_id: ResourceId, **params: Unpack[IntegrationParams]) -> List[Integration]`
 - `get_integration(device_id: ResourceId, integration_id: ResourceId) -> Optional[Integration]`
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
@@ -218,6 +236,12 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   List brands accepted by the meter compatibility checker.
 - `list_meter_definitions(brand: str, size: str | None = None) -> list[MeterDefinition]`
   Look up compatible models, including meters without size information.
+- `check_meter_compatibility(payload: MeterPayload) -> MeterInfo | None`
+  Check a meter using a base64 image or recognized text.
+- `upload_meter_information(device_id: ResourceId, payload: MeterPayload) -> MeterInfo | None`
+  Save installation details for the meter associated with a sensor.
+- `start_orientation(device_id: ResourceId, *, installing: bool) -> None`
+  Start orientation during installation or troubleshooting.
 - `get_orientation_status(device_id: ResourceId) -> OrientationStatus | None`
   Read installation status without initiating sensor orientation.
 - `get_compatibility_check(location_id: ResourceId) -> CompatibilityCheck | None`
@@ -902,6 +926,43 @@ Sensor orientation and any installation guidance.
 | `oriented` | `str \| None` |
 | `reason` | `str \| None` |
 | `image` | `str \| None` |
+
+### `CreatedResource`
+
+Identifier returned when Flume creates a resource.
+
+| Field | Type |
+| --- | --- |
+| `id` | `int \| None` |
+
+### `IntegrationAuth`
+
+Authorization returned by an integration provider.
+
+| Field | Type |
+| --- | --- |
+| `access_token` | `str \| None` |
+| `refresh_token` | `str \| None` |
+
+### `IntegrationDevice`
+
+A device offered by the integration provider for linking.
+
+| Field | Type |
+| --- | --- |
+| `deviceId` | `str \| None` |
+| `name` | `str \| None` |
+| `type` | `str \| None` |
+| `token` | `str \| None` |
+
+### `IntegrationAuthorization`
+
+Available devices and authorization for the product being linked.
+
+| Field | Type |
+| --- | --- |
+| `auth` | `IntegrationAuth \| None` |
+| `devices` | `list[IntegrationDevice]` |
 
 ### `IntegrationProduct`
 

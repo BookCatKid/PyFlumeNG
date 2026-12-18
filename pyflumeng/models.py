@@ -1348,6 +1348,23 @@ class MeterDefinition(FlumeModel):
     }
 
 
+class MeterInfo(MeterDefinition):
+    """Compatibility result or uploaded meter details."""
+
+    location_id: int | None
+    visibility: str | None
+    image: str | None
+    text: list[str]
+
+    defaults = {
+        **MeterDefinition.defaults,
+        "location_id": None,
+        "visibility": None,
+        "image": None,
+        "text": [],
+    }
+
+
 class OrientationStatus(FlumeModel):
     """Sensor orientation and any installation guidance."""
 
@@ -1360,6 +1377,53 @@ class OrientationStatus(FlumeModel):
         "reason": None,
         "image": None,
     }
+
+
+class CreatedResource(FlumeModel):
+    """Identifier returned when Flume creates a resource."""
+
+    id: int | None
+
+    defaults = {"id": None}
+
+
+class IntegrationAuth(FlumeModel):
+    """Authorization returned by an integration provider."""
+
+    access_token: str | None
+    refresh_token: str | None
+
+    defaults = {"access_token": None, "refresh_token": None}
+
+    def __repr__(self) -> str:
+        return "IntegrationAuth(...)"
+
+
+class IntegrationDevice(FlumeModel):
+    """A device offered by the integration provider for linking."""
+
+    deviceId: str | None
+    name: str | None
+    type: str | None
+    token: str | None
+
+    defaults = {"deviceId": None, "name": None, "type": None, "token": None}
+
+    def __repr__(self) -> str:
+        return f"IntegrationDevice(name={self.name!r}, type={self.type!r})"
+
+
+class IntegrationAuthorization(FlumeModel):
+    """Available devices and authorization for the product being linked."""
+
+    auth: IntegrationAuth | None
+    devices: list[IntegrationDevice]
+
+    defaults = {"auth": None, "devices": []}
+    nested = {"auth": IntegrationAuth, "devices": IntegrationDevice}
+
+    def __repr__(self) -> str:
+        return f"IntegrationAuthorization(devices={self.devices!r})"
 
 
 class IntegrationProduct(FlumeModel):

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support Android leak feedback, expected usage settings, integration setup, meter installation, data transfers and account-wide notification deletion.
+
 - Add leak history, full-event charts and troubleshooting guides while preserving active leak reads.
 - Add Android reads for location alerts and contacts, installation, product catalogs, orders, referrals and transfer status.
 

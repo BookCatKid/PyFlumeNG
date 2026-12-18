@@ -103,6 +103,17 @@ These methods use routes from Flume Android 1.10.3. Use `PortalAuth` for the exa
 
 The compatibility flag controls whether to show the checker. Look up the meter definition for the actual compatibility result. For appliance choices available at a particular location, use `list_span_types(location_id)`.
 
+### Android writes
+
+These operations require `PortalAuth` and can change account or device state.
+
+- Fetch a leak by ID before calling `submit_leak_feedback(leak, answers)`. Flume Android creates feedback when the event has no answers and edits it otherwise. Fetch the event again before another submission. `dismiss_leak_feedback(device_id)` dismisses the current prompt.
+- `update_expected_usage_config(device_id, rule_id, payload)` updates a rule. The Android feedback screen sets `origin="FEEDBACK"`, `enabled=True`, `anchor_leak_id` to the event ID and `duration_backstop=24` hours. The settings screen uses `origin="SETTINGS"`.
+- `authenticate_integration(product_id, code=..., state=...)` exchanges the provider callback. Pass the returned authorization and a selected device to `establish_integration()`. Keep those values private. `upload_integration_image()` accepts a base64 photo and `verify_integration()` requires the insurer ID.
+- `check_meter_compatibility()` accepts a base64 image or recognized text. `upload_meter_information()` saves the meter details. `start_orientation()` explicitly requires the installation flag.
+- `start_data_transfer(source_location_id, destination_location_id)` keeps the source location unless you explicitly set `delete_old_location=True`. Use the source location and returned job ID to check progress.
+- `delete_all_notifications()` deletes notification history across the entire account.
+
 ### Usage spans
 
 The portal span endpoint requires a time window, units, and a comma-separated
