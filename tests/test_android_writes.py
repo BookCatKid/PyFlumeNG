@@ -70,7 +70,7 @@ def test_location_transfer_preserves_source_by_default(client, requests_mock):
     assert requests_mock.last_request.json()["delete_old_location"] is True
 
 
-def test_link_and_verify_selected_device(client, requests_mock):
+def test_link_selected_device(client, requests_mock):
     auth = {"access_token": "example-access", "refresh_token": "example-refresh"}
     device = {
         "deviceId": "v",
@@ -96,12 +96,6 @@ def test_link_and_verify_selected_device(client, requests_mock):
         "device": device,
         "product_id": 3,
     }
-    requests_mock.post(DEVICE + "/integrations/8/image", json={"data": []})
-    client.upload_integration_image("d", 8, "YWJj")
-    assert requests_mock.last_request.json() == {"image": "YWJj"}
-    requests_mock.post(DEVICE + "/integrations/8/verify", json={"data": []})
-    client.verify_integration("d", 8, insurer_id=13)
-    assert requests_mock.last_request.json() == {"insurer_id": 13}
 
 
 def test_meter_setup(client, requests_mock):

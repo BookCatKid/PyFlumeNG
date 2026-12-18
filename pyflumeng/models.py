@@ -403,42 +403,6 @@ class LocationProfile(FlumeModel):
     }
 
 
-class LocationOrder(FlumeModel):
-    """Order details, when Flume can match an installation to an order."""
-
-    order_found: bool
-    order_email_address: str | None
-    order_number: int | None
-    order_refund_amount: float | None
-    order_shipping_address: str | None
-
-    defaults = {
-        "order_found": False,
-        "order_email_address": None,
-        "order_number": None,
-        "order_refund_amount": None,
-        "order_shipping_address": None,
-    }
-
-
-class ReferralSummary(FlumeModel):
-    """Referral totals and links for the signed-in user."""
-
-    referral_count: int
-    monthly_referral_count: int
-    share_url: str | None
-    growsurf_url: str | None
-    help_article: str | None
-
-    defaults = {
-        "referral_count": 0,
-        "monthly_referral_count": 0,
-        "share_url": None,
-        "growsurf_url": None,
-        "help_article": None,
-    }
-
-
 class DataTransferStatus(FlumeModel):
     """Progress of an existing location data transfer."""
 
@@ -1441,18 +1405,6 @@ class IntegrationProduct(FlumeModel):
         "type": None,
         "authorize_url": None,
         "purchase_url": None,
-    }
-
-
-class PublicUrl(FlumeModel):
-    """Named link published by Flume."""
-
-    name: str | None
-    url: str | None
-
-    defaults = {
-        "name": None,
-        "url": None,
     }
 
 

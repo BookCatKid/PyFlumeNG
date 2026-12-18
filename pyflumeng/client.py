@@ -61,7 +61,6 @@ from .models import (
     LeakFinder,
     Location,
     LocationAccess,
-    LocationOrder,
     LocationProfiles,
     MeterDefinition,
     MeterInfo,
@@ -69,10 +68,8 @@ from .models import (
     NotificationUsageDetail,
     OrientationStatus,
     ProService,
-    PublicUrl,
     PurchaseOption,
     QueryResult,
-    ReferralSummary,
     Span,
     SpanType,
     Subscription,
@@ -896,16 +893,6 @@ class FlumeClient:
     # Locations and account mutations.
     def list_locations(self, **params: Unpack[LocationParams]) -> List[Location]:
         return self.list_all(self._user_path("/locations"), params, Location)
-
-    def get_location_order(self, location_id: ResourceId) -> LocationOrder | None:
-        """Look up the order associated with this installation."""
-        return self.data_one(
-            "GET", self._user_path(f"/locations/{location_id}/order"), LocationOrder
-        )
-
-    def get_referrals(self) -> ReferralSummary | None:
-        """Read monthly and lifetime referral counts and sharing links."""
-        return self.data_one("GET", self._user_path("/referrals"), ReferralSummary)
 
     def start_data_transfer(
         self,
@@ -1953,32 +1940,6 @@ class FlumeClient:
             },
         )
 
-    def upload_integration_image(
-        self, device_id: ResourceId, integration_id: ResourceId, image: str
-    ) -> None:
-        """Upload a base64-encoded installation photo for verification."""
-        self._require_capability("portal_writes")
-        self.request(
-            "POST",
-            self._user_path(
-                f"/devices/{device_id}/integrations/{integration_id}/image"
-            ),
-            json={"image": image},
-        )
-
-    def verify_integration(
-        self, device_id: ResourceId, integration_id: ResourceId, *, insurer_id: int
-    ) -> None:
-        """Submit the installation for verification with the selected insurer."""
-        self._require_capability("portal_writes")
-        self.request(
-            "POST",
-            self._user_path(
-                f"/devices/{device_id}/integrations/{integration_id}/verify"
-            ),
-            json={"insurer_id": insurer_id},
-        )
-
     def list_integrations(
         self, device_id: ResourceId, **params: Unpack[IntegrationParams]
     ) -> List[Integration]:
@@ -2441,10 +2402,6 @@ class FlumeClient:
             params,
             PurchaseOption,
         )
-
-    def list_public_urls(self) -> list[PublicUrl]:
-        """Read named links from the Flume mobile catalog."""
-        return self.list_all("/urls", model=PublicUrl)
 
     def list_pro_services(self, **params: Unpack[PageParams]) -> List[ProService]:
         return self.list_all("/pro-services", params, ProService)

@@ -151,8 +151,6 @@ def test_meter_setup(client, requests_mock):
 def test_catalogs(client, requests_mock):
     requests_mock.get(PORTAL_API_URL + "/span-types", json={"data": [{"value": 42}]})
     assert client.list_all_span_types()[0].value == 42
-    requests_mock.get(PORTAL_API_URL + "/urls", json={"data": [{"name": "Help"}]})
-    assert client.list_public_urls()[0].name == "Help"
     requests_mock.get(
         PORTAL_API_URL + "/integration-products?name=YoLink+Valve",
         json={"data": [{"id": 1}]},
@@ -160,13 +158,7 @@ def test_catalogs(client, requests_mock):
     assert client.list_integration_products("YoLink Valve")[0].id == 1
 
 
-def test_account_reads(client, requests_mock):
-    requests_mock.get(
-        USER + "/referrals", json={"data": [{"monthly_referral_count": 3}]}
-    )
-    assert client.get_referrals().monthly_referral_count == 3
-    requests_mock.get(LOCATION + "/order", json={"data": [{"order_found": False}]})
-    assert client.get_location_order(7).order_found is False
+def test_data_transfer_status(client, requests_mock):
     requests_mock.get(
         LOCATION + "/data-transfer/abc",
         json={"data": [{"id": "abc", "time_remaining": 4.5}]},

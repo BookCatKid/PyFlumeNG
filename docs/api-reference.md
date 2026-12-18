@@ -77,10 +77,6 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Read seven water-usage totals in gallons using one device query.
 - `get_current_flow(device_id: ResourceId) -> Optional[CurrentFlow]`
 - `list_locations(**params: Unpack[LocationParams]) -> List[Location]`
-- `get_location_order(location_id: ResourceId) -> LocationOrder | None`
-  Look up the order associated with this installation.
-- `get_referrals() -> ReferralSummary | None`
-  Read monthly and lifetime referral counts and sharing links.
 - `start_data_transfer(source_location_id: ResourceId, destination_location_id: int, *, delete_old_location: bool = False) -> DataTransferStatus | None`
   Transfer history to another location. Keep the source by default.
 - `get_data_transfer_status(location_id: ResourceId, job_id: str) -> DataTransferStatus | None`
@@ -207,10 +203,6 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Exchange the provider callback for the devices available to link.
 - `establish_integration(device_id: ResourceId, product_id: int, auth: IntegrationAuth, device: IntegrationDevice) -> CreatedResource | None`
   Link one selected provider device to a Flume sensor.
-- `upload_integration_image(device_id: ResourceId, integration_id: ResourceId, image: str) -> None`
-  Upload a base64-encoded installation photo for verification.
-- `verify_integration(device_id: ResourceId, integration_id: ResourceId, *, insurer_id: int) -> None`
-  Submit the installation for verification with the selected insurer.
 - `list_integrations(device_id: ResourceId, **params: Unpack[IntegrationParams]) -> List[Integration]`
 - `get_integration(device_id: ResourceId, integration_id: ResourceId) -> Optional[Integration]`
 - `command_integration(device_id: ResourceId, integration_id: ResourceId, state: JSONValue) -> JSONValue`
@@ -254,8 +246,6 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `start_accuracy_conversation(message: str, since_url: str, since_datetime: str, since_reading: float, until_url: str, until_datetime: str, until_reading: float, units: str, reading_diff: float, queried_diff: float, accuracy: float) -> JSONValue`
   Start the portal's accuracy-support conversation payload.
 - `list_purchase_options(device_id: ResourceId, **params: Unpack[PageParams]) -> List[PurchaseOption]`
-- `list_public_urls() -> list[PublicUrl]`
-  Read named links from the Flume mobile catalog.
 - `list_pro_services(**params: Unpack[PageParams]) -> List[ProService]`
 - `list_insurers(**params: Unpack[PageParams]) -> List[Insurer]`
 - `list_clients(**params: Unpack[PageParams]) -> List[ApiClient]`
@@ -454,30 +444,6 @@ Household fixture/profile values returned with portal locations.
 | `toilet` | `bool` |
 | `water_softener` | `bool` |
 | `wifi_irrigation_controller` | `bool` |
-
-### `LocationOrder`
-
-Order details, when Flume can match an installation to an order.
-
-| Field | Type |
-| --- | --- |
-| `order_found` | `bool` |
-| `order_email_address` | `str \| None` |
-| `order_number` | `int \| None` |
-| `order_refund_amount` | `float \| None` |
-| `order_shipping_address` | `str \| None` |
-
-### `ReferralSummary`
-
-Referral totals and links for the signed-in user.
-
-| Field | Type |
-| --- | --- |
-| `referral_count` | `int` |
-| `monthly_referral_count` | `int` |
-| `share_url` | `str \| None` |
-| `growsurf_url` | `str \| None` |
-| `help_article` | `str \| None` |
 
 ### `DataTransferStatus`
 
@@ -975,15 +941,6 @@ Available integration and its setup links.
 | `type` | `str \| None` |
 | `authorize_url` | `str \| None` |
 | `purchase_url` | `str \| None` |
-
-### `PublicUrl`
-
-Named link published by Flume.
-
-| Field | Type |
-| --- | --- |
-| `name` | `str \| None` |
-| `url` | `str \| None` |
 
 ### `CompatibilityCheck`
 
