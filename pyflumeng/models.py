@@ -466,6 +466,7 @@ class Location(FlumeModel):
         if self.features and self.features.disaggregation.lower() in {
             "off",
             "background",
+            "disabled",
         }:
             return ["all"]
         profile = self.profile

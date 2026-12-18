@@ -131,6 +131,9 @@ for sample in samples:
 ```
 
 Use `location.dashboard_appliances` for the series available to the household.
+The query includes pool and reverse osmosis readings in `sample.types`, but
+the portal excludes them from its selectable series. Indoor includes every
+indoor subcategory that is not separately selected.
 The hour, day, week, month and year scales request comparisons of PT1H, P1D,
 P1W, P1M and P1Y respectively. You can also set `previous_period` on
 `get_usage_history`. The caller supplies the local start and exclusive end.
