@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from math import ceil
+from threading import Lock
 from typing import (
     Dict,
     Iterator,
@@ -252,6 +253,7 @@ class FlumeClient:
         timeout: float = 30,
     ) -> None:
         self.auth: Union[PersonalAuth, PortalAuth] = auth
+        self._preference_lock = Lock()
         auth_session = getattr(auth, "_http_session", None)
         self._http_session: Session = http_session or (
             auth_session if isinstance(auth_session, Session) else Session()
@@ -1127,7 +1129,9 @@ class FlumeClient:
             return None
         if status.leak_id is None:
             raise FlumeResponseError("Active leak status is missing leak_id")
-        return self.get_leak(device_id, status.leak_id)
+        event = self.get_leak(device_id, status.leak_id)
+        # The leak may have ended between the status and detail requests.
+        return event if event is not None and event.active else None
 
     def get_notification_leak(self, notification: Notification) -> Leak | None:
         """Open the exact leak linked by a smart alert, including completed events."""
@@ -1135,7 +1139,8 @@ class FlumeClient:
         if (
             extra is None
             or extra.advanced_low_flow is not True
-            or not extra.leak_id
+            or extra.leak_id is None
+            or extra.leak_id == ""
             or notification.device_id is None
         ):
             return None
@@ -1331,37 +1336,42 @@ class FlumeClient:
     ) -> int:
         """Apply an email preference to a location, preserving unrelated bits."""
         self._require_capability("portal_writes")
-        emails = [
-            item
-            for item in self.list_notification_subscriptions(location_id=location_id)
-            if (item.alert_type or "").lower() == "email"
-        ]
-        if len(emails) > 1:
-            raise FlumeResponseError("Multiple email subscriptions for this location")
-        subscription = emails[0] if emails else None
-        current = subscription.notification_types if subscription is not None else 0
-        mask = set_notification_preference_bit(current, preference, enabled)
-        if mask == current:
+        with self._preference_lock:
+            emails = [
+                item
+                for item in self.list_notification_subscriptions(
+                    location_id=location_id
+                )
+                if (item.alert_type or "").lower() == "email"
+            ]
+            if len(emails) > 1:
+                raise FlumeResponseError(
+                    "Multiple email subscriptions for this location"
+                )
+            subscription = emails[0] if emails else None
+            current = subscription.notification_types if subscription is not None else 0
+            mask = set_notification_preference_bit(current, preference, enabled)
+            if mask == current:
+                return mask
+            if subscription is None:
+                user = self.get_user()
+                if user is None or not user.email_address:
+                    raise FlumeResponseError("Missing account email address")
+                mask |= int(NotificationPreference.GENERAL)
+                self.create_location_subscription(
+                    location_id,
+                    {
+                        "alert_info": {"type": "email", "info": user.email_address},
+                        "notification_types": mask,
+                    },
+                )
+            elif subscription.id is None:
+                raise FlumeResponseError("Missing email subscription ID")
+            elif mask:
+                self.update_subscription(subscription.id, {"notification_types": mask})
+            else:
+                self.delete_subscription(subscription.id)
             return mask
-        if subscription is None:
-            user = self.get_user()
-            if user is None or not user.email_address:
-                raise FlumeResponseError("Missing account email address")
-            mask |= int(NotificationPreference.GENERAL)
-            self.create_location_subscription(
-                location_id,
-                {
-                    "alert_info": {"type": "email", "info": user.email_address},
-                    "notification_types": mask,
-                },
-            )
-        elif subscription.id is None:
-            raise FlumeResponseError("Missing email subscription ID")
-        elif mask:
-            self.update_subscription(subscription.id, {"notification_types": mask})
-        else:
-            self.delete_subscription(subscription.id)
-        return mask
 
     def set_subscription_notification_preference(
         self,
@@ -1371,16 +1381,19 @@ class FlumeClient:
     ) -> int:
         """Toggle one known preference without dropping unknown bits such as live bit 64."""
         self._require_capability("portal_writes")
-        subscription = self.get_subscription(subscription_id)
-        if subscription is None:
-            raise ValueError("subscription was not found")
-        updated_mask = set_notification_preference_bit(
-            subscription.notification_types,
-            preference,
-            enabled,
-        )
-        self.update_subscription(subscription_id, {"notification_types": updated_mask})
-        return updated_mask
+        with self._preference_lock:
+            subscription = self.get_subscription(subscription_id)
+            if subscription is None:
+                raise ValueError("subscription was not found")
+            updated_mask = set_notification_preference_bit(
+                subscription.notification_types,
+                preference,
+                enabled,
+            )
+            self.update_subscription(
+                subscription_id, {"notification_types": updated_mask}
+            )
+            return updated_mask
 
     def update_emergency_contact(
         self,

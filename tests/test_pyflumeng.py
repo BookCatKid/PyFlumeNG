@@ -1843,3 +1843,14 @@ def test_event_review(portal, requests_mock, end, expected):
     requests_mock.patch(url + "/event", json={"data": []})
     portal.update_span_type("d", event.id, label)
     assert requests_mock.last_request.json() == {"type": "OUTDOOR"}
+
+
+def test_closed_leak_is_still_accessible_from_alert(portal, requests_mock):
+    url = ROOT + "/devices/d/leaks/"
+    requests_mock.get(url + "active", json={"data": [{"active": True, "leak_id": 0}]})
+    requests_mock.get(
+        url + "0", json={"data": [{"end_datetime": "2026-12-01T19:00:00Z"}]}
+    )
+    assert portal.get_active_leak("d") is None
+    alert = Notification(device_id="d", extra={"advanced_low_flow": True, "leak_id": 0})
+    assert portal.get_notification_leak(alert).active is False
