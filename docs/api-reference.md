@@ -67,6 +67,10 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
   Execute queries in batches supported by the Flume API.
 - `get_usage_history(device_id: ResourceId, since_datetime: str, until_datetime: Optional[str], bucket: Bucket, *, group_multiplier: int = 1, operation: Optional[Operation] = None, units: Units = 'GALLONS', sort_direction: SortDirection = 'ASC', types: Optional[Union[str, Sequence[str]]] = None, previous_period: PreviousPeriod | None = None) -> List[UsageSample]`
   Query bucketed water usage and optional appliance breakdowns.
+- `query_many(queries: Mapping[str, UsageQuery]) -> dict[str, list[UsageSample]]`
+  Group named queries by device and match results by request ID.
+- `export_usage(device_id: ResourceId, since_datetime: str, until_datetime: str, scale: DashboardScale, *, units: Units = 'GALLONS', format: Literal['csv', 'json'] = 'csv') -> str`
+  Export dashboard history as CSV or JSON in device-local time.
 - `get_dashboard_usage(device_id: ResourceId, since_datetime: str, until_datetime: str, scale: DashboardScale, *, units: Units = 'GALLONS') -> list[UsageSample]`
   Fetch appliance buckets paired with the portal's previous period.
 - `get_usage_summary(device_id: ResourceId, device_tz: Optional[str] = None, *, scan_interval: timedelta = timedelta(minutes=5)) -> UsageSummary`
