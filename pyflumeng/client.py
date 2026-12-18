@@ -1347,18 +1347,14 @@ class FlumeClient:
         device_id: ResourceId,
         schedule_id: ResourceId,
     ) -> Optional[DoNotAlertSchedule]:
-        """Find a schedule in the portal's paginated device collection."""
-        for page in self.iter_pages(
-            self._user_path(f"/devices/{device_id}/do-not-alert-schedules"),
-            model=DoNotAlertSchedule,
-        ):
-            if page.data is None:
-                continue
-            schedules = page.data if isinstance(page.data, list) else [page.data]
-            for schedule in schedules:
-                if schedule.id is not None and str(schedule.id) == str(schedule_id):
-                    return schedule
-        return None
+        """Fetch one Do Not Alert schedule."""
+        return self.data_one(
+            "GET",
+            self._user_path(
+                "/devices/{0}/do-not-alert-schedules/{1}".format(device_id, schedule_id)
+            ),
+            DoNotAlertSchedule,
+        )
 
     def create_do_not_alert_schedule(
         self,
@@ -1452,6 +1448,24 @@ class FlumeClient:
             self._user_path(
                 "/devices/{0}/do-not-alert-schedules/{1}".format(device_id, schedule_id)
             ),
+        )
+
+    def update_rule_schedules(
+        self,
+        device_id: ResourceId,
+        rule_id: ResourceId,
+        payload: JSONDict,
+    ) -> JSONValue:
+        """Send a collection PATCH. The portal uses the schedule-specific toggle."""
+        self._require_capability("portal_writes")
+        return self.data(
+            "PATCH",
+            self._user_path(
+                "/devices/{0}/rules/usage-alerts/{1}/do-not-alert-schedules".format(
+                    device_id, rule_id
+                )
+            ),
+            json=payload,
         )
 
     def toggle_usage_alert_schedule(
@@ -1612,16 +1626,22 @@ class FlumeClient:
         return self.get_integration(device_id, integration_id)
 
     def delete_integration(
-        self, device_id: ResourceId, integration_id: ResourceId
+        self,
+        device_id: ResourceId,
+        integration_id: Optional[ResourceId] = None,
+        *,
+        payload: Optional[JSONDict] = None,
     ) -> JSONValue:
-        """Unlink a specific integration, as in the portal's disconnect dialog."""
+        """Unlink by ID or use the legacy collection payload."""
         self._require_capability("portal_writes")
-        if integration_id is None or not str(integration_id).strip():
+        if isinstance(integration_id, str) and not integration_id.strip():
             raise ValueError("integration_id must not be blank")
-        return self.data(
-            "DELETE",
-            self._user_path(f"/devices/{device_id}/integrations/{integration_id}"),
-        )
+        if integration_id is None and not payload:
+            raise ValueError("Provide an integration_id or a collection payload")
+        path = self._user_path("/devices/{0}/integrations".format(device_id))
+        if integration_id is not None:
+            path += "/{0}".format(integration_id)
+        return self.data("DELETE", path, json=payload)
 
     def list_shutoff_integrations(self, device_id: ResourceId) -> List[Integration]:
         """List portal shutoff-valve integrations."""
