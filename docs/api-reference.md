@@ -696,7 +696,7 @@ Integration details reported by the device.
 
 | Field | Type |
 | --- | --- |
-| `state` | `str | None` |
+| `state` | `str \| None` |
 
 ### `Integration`
 
@@ -706,7 +706,7 @@ External device integration, including shutoff valves.
 | --- | --- |
 | `id` | `Optional[ResourceId]` |
 | `type` | `Optional[str]` |
-| `info` | `IntegrationInfo | None` |
+| `info` | `IntegrationInfo \| None` |
 | `status` | `JSONValue` |
 | `device_id` | `Optional[ResourceId]` |
 
@@ -824,8 +824,8 @@ Personal API client displayed in the customer portal.
 
 | Field | Type |
 | --- | --- |
-| `name` | `str | None` |
-| `secret` | `str | None` |
+| `name` | `str \| None` |
+| `secret` | `str \| None` |
 
 ### `ProService`
 
