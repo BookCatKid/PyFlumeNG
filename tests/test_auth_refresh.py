@@ -767,3 +767,62 @@ def test_personal_invalid_cache_bad_login_response(requests_mock):
 
     assert login.call_count == 1
     assert not changes
+
+
+@pytest.mark.parametrize("refresh_token", ["", "rejected"])
+def test_personal_refresh_recovery(requests_mock, refresh_token):
+    saved = []
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=dict(CONST_FLUME_TOKEN, refresh_token=refresh_token),
+        on_token_change=saved.append,
+        recover_invalid_grant=True,
+    )
+    replies = [{"json": {"data": [dict(CONST_FLUME_TOKEN)]}}]
+    if refresh_token:
+        replies.insert(0, {"status_code": 400, "json": {"message": "Invalid Grant"}})
+    login = requests_mock.post(URL_OAUTH_TOKEN, replies)
+    auth.refresh_token()
+    grants = [r.json()["grant_type"] for r in login.request_history]
+    assert grants == (["refresh_token", "password"] if refresh_token else ["password"])
+    assert saved == [CONST_FLUME_TOKEN]
+
+
+@pytest.mark.parametrize("error", ["invalid_client", "invalid_grant"])
+def test_personal_refresh_recovery_stops(requests_mock, error):
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        recover_invalid_grant=True,
+    )
+    login = requests_mock.post(URL_OAUTH_TOKEN, status_code=400, json={"error": error})
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()
+    assert login.call_count == (2 if error == "invalid_grant" else 1)
+
+
+def test_personal_bad_refresh_claims_login_rejected(requests_mock):
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        recover_invalid_grant=True,
+    )
+    login = requests_mock.post(
+        URL_OAUTH_TOKEN,
+        [
+            {"json": {"data": [{"access_token": "bad"}]}},
+            {"status_code": 400, "json": {"error": "invalid_grant"}},
+        ],
+    )
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()
+    assert login.call_count == 2

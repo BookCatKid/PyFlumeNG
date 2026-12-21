@@ -1,5 +1,7 @@
 """Exceptions raised by PyFlumeNG."""
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Optional
 
 from requests import Response
@@ -63,3 +65,19 @@ class FlumeRateLimitError(FlumeHTTPError):
         if self.response is None:
             return None
         return self.response.headers.get("Retry-After")
+
+    @property
+    def retry_after_seconds(self) -> Optional[float]:
+        """Return a positive delay for either HTTP Retry-After format."""
+        value = self.retry_after
+        if not value:
+            return None
+        try:
+            if value.isascii() and value.isdecimal():
+                delay = float(int(value))
+            else:
+                deadline = parsedate_to_datetime(value)
+                delay = (deadline - datetime.now(timezone.utc)).total_seconds()
+        except (ValueError, TypeError, OverflowError):
+            return None
+        return delay if delay > 0 else None

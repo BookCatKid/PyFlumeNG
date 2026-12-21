@@ -152,6 +152,7 @@ class PersonalAuth:  # noqa: WPS214
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
         on_token_change: Optional[Callable[[FlumeToken], None]] = None,
+        recover_invalid_grant: bool = False,
     ) -> None:
         """
 
@@ -166,6 +167,7 @@ class PersonalAuth:  # noqa: WPS214
             http_session: Requests Session()
             timeout: Requests timeout for throttling.
             on_token_change: Called with newly obtained Personal API tokens.
+            recover_invalid_grant: Try one password login after a rejected refresh grant.
 
         """
 
@@ -182,6 +184,7 @@ class PersonalAuth:  # noqa: WPS214
             self._http_session = http_session
 
         self._timeout: float = timeout
+        self._recover_invalid_grant = recover_invalid_grant
         self._on_token_change = on_token_change
         self._pending_token_change: Optional[FlumeToken] = None
         self._refresh_lock = RLock()
@@ -209,7 +212,7 @@ class PersonalAuth:  # noqa: WPS214
         """Refresh authorization token for session."""
         with self._refresh_lock:
             self._notify_token_change()
-            if self._token is None or "refresh_token" not in self._token:
+            if self._token is None or not self._token.get("refresh_token"):
                 self.retrieve_token()
                 return
             payload = {
@@ -242,7 +245,16 @@ class PersonalAuth:  # noqa: WPS214
     def _receive_token(self, payload: Mapping[str, str]) -> None:
         """Load and report a changed token obtained from the OAuth endpoint."""
         previous = self._token
-        received = self._request_token(payload)
+        try:
+            received = self._request_token(payload)
+        except _InvalidGrant:
+            if (
+                not self._recover_invalid_grant
+                or payload["grant_type"] != "refresh_token"
+            ):
+                raise
+            self.retrieve_token()
+            return
         try:
             self._load_token(received, refresh_invalid=False)
         except FlumeResponseError:

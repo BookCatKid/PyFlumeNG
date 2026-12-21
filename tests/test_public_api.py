@@ -3,6 +3,7 @@
 import json
 from collections.abc import MutableMapping
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -717,3 +718,40 @@ def test_notification_device_selection(requests_mock, device_id, ids, expected):
         json={"data": [{"notification_detail": [{"value": 1}]}]},
     )
     assert client.get_notification_usage_detail(item).device_id == expected
+
+
+@pytest.mark.parametrize("zone", [None, "", "Invalid/Zone"])
+def test_usage_summary_invalid_timezone(requests_mock, zone):
+    requests_mock.get(API_BASE_URL + "/users/user_id/devices", json={"data": []})
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    with pytest.raises(FlumeResponseError, match="timezone"):
+        client.get_usage_summary("device", zone)
+
+
+@pytest.mark.parametrize(
+    "header, delay",
+    [("600", 600), ("bad", None), ("0", None), ("Wed, 21 Oct 2015 07:28:00 GMT", None)],
+)
+def test_retry_after_seconds(requests_mock, header, delay):
+    requests_mock.get(
+        API_BASE_URL + "/users/user_id/devices",
+        status_code=429,
+        headers={"Retry-After": header},
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    with pytest.raises(pyflumeng.FlumeRateLimitError) as caught:
+        client.list_devices()
+    assert caught.value.retry_after_seconds == delay
+
+
+def test_retry_after_future_date(requests_mock):
+    deadline = datetime.now(timezone.utc) + timedelta(minutes=10)
+    requests_mock.get(
+        API_BASE_URL + "/users/user_id/devices",
+        status_code=429,
+        headers={"Retry-After": format_datetime(deadline, usegmt=True)},
+    )
+    client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
+    with pytest.raises(pyflumeng.FlumeRateLimitError) as caught:
+        client.list_devices()
+    assert caught.value.retry_after_seconds == pytest.approx(600, abs=2)

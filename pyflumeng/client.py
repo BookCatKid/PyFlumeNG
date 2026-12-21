@@ -21,7 +21,7 @@ from typing import (
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from requests import Response, Session
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .auth import PersonalAuth, PortalAuth
 from .constants import API_BASE_URL, PORTAL_API_URL
@@ -635,9 +635,14 @@ class FlumeClient:
                 None,
             )
             if device_tz is None:
-                raise ValueError("Device timezone not found; pass device_tz explicitly")
+                raise FlumeResponseError(
+                    "Device timezone not found; pass device_tz explicitly"
+                )
 
-        zone = ZoneInfo(device_tz)
+        try:
+            zone = ZoneInfo(device_tz)
+        except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+            raise FlumeResponseError("Invalid device timezone") from exc
         now_utc = datetime.now(timezone.utc).replace(second=0, microsecond=0)
         now = now_utc.astimezone(zone)
         today = now.replace(hour=0, minute=0)

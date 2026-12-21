@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose Retry-After delays in seconds for rate-limited requests.
+- Allow Personal API callers to opt into one password login after an explicit invalid refresh grant. Treat an empty refresh token as missing.
+- Raise FlumeResponseError for missing or invalid device timezones in usage summaries.
 - Sign in again when a saved Personal API token has malformed access or refresh fields.
 
 ## 1.0.2 (2026-12-20)

@@ -25,7 +25,7 @@ print(portal_client.list_notifications())
 
 Construction authenticates immediately unless a valid `flume_token` is supplied. Do not repeat the login by calling `retrieve_token()` after construction. Both auth objects automatically refresh near expiry and coordinate concurrent refreshes.
 
-Pass `recover_invalid_grant=True` to `PortalAuth` to try one fresh login when Flume explicitly rejects a refresh grant with HTTP 400 and `invalid_grant`. This works during setup and normal polling. Failed login attempts propagate to the caller. Timeouts, unrelated HTTP errors, and logout never trigger this fallback. The default is to raise `FlumeAuthError` for a rejected grant.
+Pass `recover_invalid_grant=True` to `PersonalAuth` or `PortalAuth` to try one fresh login when Flume explicitly rejects a refresh grant with HTTP 400 and `invalid_grant`. This works during setup and normal polling. Failed login attempts propagate to the caller. Timeouts, unrelated HTTP errors, and logout never trigger this fallback. The default is to raise `FlumeAuthError` for a rejected grant.
 
 If the API returns HTTP 401 again after the client refreshes and retries, it raises
 `FlumeUnauthorizedError`. Catch `FlumeAuthError` to handle rejected credentials or
