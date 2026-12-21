@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject replacement Personal API tokens for a different account before saving or retrying a request.
 - Expose Retry-After delays in seconds for rate-limited requests.
 - Allow Personal API callers to opt into one password login after an explicit invalid refresh grant. Treat an empty refresh token as missing.
 - Raise FlumeResponseError for missing or invalid device timezones in usage summaries.

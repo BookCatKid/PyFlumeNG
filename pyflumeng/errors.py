@@ -77,6 +77,8 @@ class FlumeRateLimitError(FlumeHTTPError):
                 delay = float(int(value))
             else:
                 deadline = parsedate_to_datetime(value)
+                if deadline.tzinfo is None:
+                    deadline = deadline.replace(tzinfo=timezone.utc)
                 delay = (deadline - datetime.now(timezone.utc)).total_seconds()
         except (ValueError, TypeError, OverflowError):
             return None

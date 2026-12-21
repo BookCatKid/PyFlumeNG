@@ -826,3 +826,40 @@ def test_personal_bad_refresh_claims_login_rejected(requests_mock):
     with pytest.raises(FlumeAuthError):
         auth.refresh_token()
     assert login.call_count == 2
+
+
+def test_personal_recovery_preserves_account(requests_mock):
+    """Do not replay a request or save a token belonging to another account."""
+    saved = []
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        recover_invalid_grant=True,
+        on_token_change=saved.append,
+    )
+    original_header = auth.authorization_header.copy()
+    other = jwt.encode(
+        {"user_id": "other", "exp": int(datetime.now(timezone.utc).timestamp()) + 3600},
+        "test-key-long-enough-for-hmac-sha256",
+        algorithm="HS256",
+    )
+    devices = requests_mock.get(
+        API_BASE_URL + "/users/user_id/devices", status_code=401
+    )
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        [
+            {"status_code": 400, "json": {"error": "invalid_grant"}},
+            {"json": {"data": [{"access_token": other}]}},
+        ],
+    )
+    with pytest.raises(FlumeAuthError, match="different account"):
+        FlumeClient(auth).list_devices()
+    assert devices.call_count == 1
+    assert auth.user_id == "user_id"
+    assert auth.token == CONST_FLUME_TOKEN
+    assert auth.authorization_header == original_header
+    assert not saved

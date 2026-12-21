@@ -257,6 +257,8 @@ class PersonalAuth:  # noqa: WPS214
             return
         try:
             self._load_token(received, refresh_invalid=False)
+        except FlumeAuthError:
+            raise
         except FlumeResponseError:
             if payload.get("grant_type") != "refresh_token":
                 raise
@@ -300,6 +302,9 @@ class PersonalAuth:  # noqa: WPS214
                 raise
             self.retrieve_token()
             return
+
+        if self.user_id is not None and str(decoded["user_id"]) != str(self.user_id):
+            raise FlumeAuthError("Replacement token belongs to a different account.")
 
         self._token = validated
         self._decoded_token = decoded

@@ -744,12 +744,17 @@ def test_retry_after_seconds(requests_mock, header, delay):
     assert caught.value.retry_after_seconds == delay
 
 
-def test_retry_after_future_date(requests_mock):
+@pytest.mark.parametrize("asctime", [False, True])
+def test_retry_after_future_date(requests_mock, asctime):
     deadline = datetime.now(timezone.utc) + timedelta(minutes=10)
     requests_mock.get(
         API_BASE_URL + "/users/user_id/devices",
         status_code=429,
-        headers={"Retry-After": format_datetime(deadline, usegmt=True)},
+        headers={
+            "Retry-After": (
+                deadline.ctime() if asctime else format_datetime(deadline, usegmt=True)
+            )
+        },
     )
     client = FlumeClient(PersonalAuth("u", "p", "client", "secret", CONST_FLUME_TOKEN))
     with pytest.raises(pyflumeng.FlumeRateLimitError) as caught:
