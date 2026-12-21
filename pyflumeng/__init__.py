@@ -9,6 +9,7 @@ from .errors import (  # noqa: WPS300, F401
     FlumeHTTPError,
     FlumeRateLimitError,
     FlumeResponseError,
+    FlumeUnauthorizedError,
 )
 from .models import (  # noqa: WPS300, F401
     AccuracyResult,
@@ -128,5 +129,6 @@ __all__ = [
     "FlumeCapabilityError",
     "FlumeHTTPError",
     "FlumeResponseError",
+    "FlumeUnauthorizedError",
     "FlumeRateLimitError",
 ]

@@ -26,8 +26,8 @@ Interact with API Authentication.
 
 Authenticate using the customer portal OAuth authorization-code flow.
 
-- `PortalAuth(username: str, password: str, flume_token: Optional[Mapping[str, object]] = None, http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT, on_token_change: Optional[Callable[[FlumeToken], None]] = None) -> None`
-  Initialize portal authentication.
+- `PortalAuth(username: str, password: str, flume_token: Optional[Mapping[str, object]] = None, http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT, on_token_change: Optional[Callable[[FlumeToken], None]] = None, *, recover_invalid_grant: bool = False) -> None`
+  Optionally repeat portal login once when a refresh grant is rejected.
 - `token: Optional[FlumeToken]` (property)
   Return the current portal token response.
 - `retrieve_token() -> None`

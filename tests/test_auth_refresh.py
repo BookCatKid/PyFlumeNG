@@ -235,11 +235,21 @@ def test_non_authentication_token_error_remains_response_error(requests_mock, po
     assert not isinstance(error.value, FlumeAuthError)
 
 
-def test_portal_access_only_session_renews_from_credentials(requests_mock):
-    """An expiring access-only Portal session can obtain a fresh token."""
+@pytest.mark.parametrize(
+    "rejection", [None, {"message": "Invalid Grant"}, {"error": "invalid_grant"}]
+)
+def test_portal_session_renews_from_credentials(requests_mock, rejection):
+    """Missing and explicitly rejected refresh grants can use one fresh login."""
     access_only = {k: v for k, v in CONST_FLUME_TOKEN.items() if k != "refresh_token"}
     full = dict(CONST_FLUME_TOKEN, refresh_token="recovered")
-    auth = PortalAuth("user", "password", flume_token=access_only)
+    changes = []
+    auth = PortalAuth(
+        "user",
+        "password",
+        flume_token=CONST_FLUME_TOKEN if rejection else access_only,
+        recover_invalid_grant=True,
+        on_token_change=changes.append,
+    )
     assert auth._decoded_token is not None
     auth._decoded_token["exp"] = 0
     requests_mock.get(PORTAL_API_URL + "/account/login", text="<form />")
@@ -253,12 +263,18 @@ def test_portal_access_only_session_renews_from_credentials(requests_mock):
         return ""
 
     requests_mock.post(PORTAL_OAUTH_AUTHORIZE_URL, text=authorize)
-    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, json={"data": [full]})
+    responses = [{"json": {"data": [full]}}]
+    if rejection:
+        responses.insert(0, {"status_code": 400, "json": rejection})
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, responses)
 
     auth.ensure_valid()
 
     assert auth.token == full
-    assert [request.method for request in requests_mock.request_history] == [
+    assert changes == [full]
+    assert [request.method for request in requests_mock.request_history] == (
+        ["POST"] if rejection else []
+    ) + [
         "GET",
         "POST",
         "POST",
@@ -668,3 +684,44 @@ def test_personal_token_change_callback_ignores_unchanged_fallback(requests_mock
     assert auth.token == CONST_FLUME_TOKEN
     assert changes == []
     assert requests_mock.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "status,code",
+    [
+        (400, "invalid_client"),
+        (400, "access_denied"),
+        (401, "invalid_grant"),
+        (503, "invalid_grant"),
+    ],
+)
+def test_portal_recovery_is_specific_to_rejected_refresh(requests_mock, status, code):
+    """Other responses must not cause a password login."""
+    auth = PortalAuth("user", "password", CONST_FLUME_TOKEN, recover_invalid_grant=True)
+    requests_mock.post(PORTAL_OAUTH_TOKEN_URL, status_code=status, json={"error": code})
+    with pytest.raises((FlumeAuthError, FlumeResponseError)):
+        auth.refresh_token()
+    assert requests_mock.call_count == 1
+
+
+def test_rejected_recovery_login_does_not_loop(requests_mock):
+    """A second invalid grant during code exchange must reach the caller."""
+    auth = PortalAuth("user", "password", CONST_FLUME_TOKEN, recover_invalid_grant=True)
+    requests_mock.post(
+        PORTAL_OAUTH_TOKEN_URL, status_code=400, json={"message": "Invalid Grant"}
+    )
+    requests_mock.get(PORTAL_API_URL + "/account/login", text="<form />")
+
+    def authorize(request, context):
+        state = parse_qs(request.text)["state"][0]
+        context.status_code = 302
+        context.headers["Location"] = (
+            f"{PORTAL_REDIRECT_URI}?code=login-code&state={state}"
+        )
+        return ""
+
+    login = requests_mock.post(PORTAL_OAUTH_AUTHORIZE_URL, text=authorize)
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()
+    assert login.call_count == 1
+    assert auth.token == CONST_FLUME_TOKEN

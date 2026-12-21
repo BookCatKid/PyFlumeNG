@@ -30,6 +30,7 @@ from .errors import (
     FlumeHTTPError,
     FlumeRateLimitError,
     FlumeResponseError,
+    FlumeUnauthorizedError,
 )
 from .models import (
     AccuracyResult,
@@ -327,6 +328,10 @@ class FlumeClient:
                     )
                 retried = True
                 continue
+            if response.status_code == 401:
+                raise FlumeUnauthorizedError(
+                    "Flume rejected refreshed credentials", response, envelope
+                )
             if response.status_code == 429:
                 raise FlumeRateLimitError(
                     "Flume API rate limit exceeded", response, envelope

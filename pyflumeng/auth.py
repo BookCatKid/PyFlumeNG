@@ -41,6 +41,10 @@ _OAUTH_CREDENTIAL_ERRORS = frozenset(
 )
 
 
+class _InvalidGrant(FlumeAuthError):
+    """The OAuth server rejected this grant specifically."""
+
+
 def _check_auth_response(
     response: Response,
     rate_limit: RateLimitState,
@@ -64,10 +68,12 @@ def _check_auth_response(
         if isinstance(body, dict):
             for field in ("error", "message"):
                 error = body.get(field)
-                if (
-                    isinstance(error, str)
-                    and error.lower().replace(" ", "_") in _OAUTH_CREDENTIAL_ERRORS
-                ):
+                if not isinstance(error, str):
+                    continue
+                code = error.lower().replace(" ", "_")
+                if code == "invalid_grant":
+                    raise _InvalidGrant(message)
+                if code in _OAUTH_CREDENTIAL_ERRORS:
                     raise FlumeAuthError(message)
     raise FlumeResponseError("{0} (HTTP {1})".format(message, status))
 
@@ -354,8 +360,11 @@ class PortalAuth:  # noqa: WPS214
         http_session: Optional[Session] = None,
         timeout: float = DEFAULT_TIMEOUT,
         on_token_change: Optional[Callable[[FlumeToken], None]] = None,
+        *,
+        recover_invalid_grant: bool = False,
     ) -> None:
-        """Initialize portal authentication."""
+        """Optionally repeat portal login once when a refresh grant is rejected."""
+        self._recover_invalid_grant = recover_invalid_grant
         self._username: str = username
         self._password: str = password
         self._timeout: float = timeout
@@ -457,7 +466,13 @@ class PortalAuth:  # noqa: WPS214
             if not refresh_token:
                 self.retrieve_token()
                 return
-            self._rotate_token(refresh_token)
+            try:
+                self._rotate_token(refresh_token)
+            except _InvalidGrant:
+                if not self._recover_invalid_grant:
+                    raise
+                self.retrieve_token()
+                return
             self._notify_token_change()
 
     def _rotate_token(self, refresh_token: str) -> str:
