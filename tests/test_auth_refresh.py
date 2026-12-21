@@ -725,3 +725,141 @@ def test_rejected_recovery_login_does_not_loop(requests_mock):
         auth.refresh_token()
     assert login.call_count == 1
     assert auth.token == CONST_FLUME_TOKEN
+
+
+@pytest.mark.parametrize(
+    "cached",
+    [
+        {},
+        {"access_token": 42},
+        dict(CONST_FLUME_TOKEN, refresh_token=None),
+        dict(CONST_FLUME_TOKEN, refresh_token=42),
+    ],
+)
+def test_personal_invalid_cache_signs_in_once(requests_mock, cached):
+    """Invalid saved fields follow the same login path as invalid claims."""
+    changes = []
+    login = requests_mock.post(
+        URL_OAUTH_TOKEN, json={"data": [dict(CONST_FLUME_TOKEN)]}
+    )
+
+    auth = PersonalAuth(
+        "user", "password", "id", "secret", cached, on_token_change=changes.append
+    )
+    auth.ensure_valid()
+
+    assert login.call_count == 1
+    assert login.last_request.json()["grant_type"] == "password"
+    assert auth.token == CONST_FLUME_TOKEN
+    assert changes == [CONST_FLUME_TOKEN]
+
+
+def test_personal_invalid_cache_bad_login_response(requests_mock):
+    """A malformed server response must not trigger another login or be saved."""
+    changes = []
+    invalid = dict(CONST_FLUME_TOKEN, refresh_token=None)
+    login = requests_mock.post(URL_OAUTH_TOKEN, json={"data": [invalid]})
+
+    with pytest.raises(FlumeResponseError, match="refresh_token"):
+        PersonalAuth(
+            "user", "password", "id", "secret", invalid, on_token_change=changes.append
+        )
+
+    assert login.call_count == 1
+    assert not changes
+
+
+@pytest.mark.parametrize("refresh_token", ["", "rejected"])
+def test_personal_refresh_recovery(requests_mock, refresh_token):
+    saved = []
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=dict(CONST_FLUME_TOKEN, refresh_token=refresh_token),
+        on_token_change=saved.append,
+        recover_invalid_grant=True,
+    )
+    replies = [{"json": {"data": [dict(CONST_FLUME_TOKEN)]}}]
+    if refresh_token:
+        replies.insert(0, {"status_code": 400, "json": {"message": "Invalid Grant"}})
+    login = requests_mock.post(URL_OAUTH_TOKEN, replies)
+    auth.refresh_token()
+    grants = [r.json()["grant_type"] for r in login.request_history]
+    assert grants == (["refresh_token", "password"] if refresh_token else ["password"])
+    assert saved == [CONST_FLUME_TOKEN]
+
+
+@pytest.mark.parametrize("error", ["invalid_client", "invalid_grant"])
+def test_personal_refresh_recovery_stops(requests_mock, error):
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        recover_invalid_grant=True,
+    )
+    login = requests_mock.post(URL_OAUTH_TOKEN, status_code=400, json={"error": error})
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()
+    assert login.call_count == (2 if error == "invalid_grant" else 1)
+
+
+def test_personal_bad_refresh_claims_login_rejected(requests_mock):
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        recover_invalid_grant=True,
+    )
+    login = requests_mock.post(
+        URL_OAUTH_TOKEN,
+        [
+            {"json": {"data": [{"access_token": "bad"}]}},
+            {"status_code": 400, "json": {"error": "invalid_grant"}},
+        ],
+    )
+    with pytest.raises(FlumeAuthError):
+        auth.refresh_token()
+    assert login.call_count == 2
+
+
+def test_personal_recovery_preserves_account(requests_mock):
+    """Do not replay a request or save a token belonging to another account."""
+    saved = []
+    auth = PersonalAuth(
+        "user",
+        "password",
+        "client",
+        "secret",
+        flume_token=CONST_FLUME_TOKEN,
+        recover_invalid_grant=True,
+        on_token_change=saved.append,
+    )
+    original_header = auth.authorization_header.copy()
+    other = jwt.encode(
+        {"user_id": "other", "exp": int(datetime.now(timezone.utc).timestamp()) + 3600},
+        "test-key-long-enough-for-hmac-sha256",
+        algorithm="HS256",
+    )
+    devices = requests_mock.get(
+        API_BASE_URL + "/users/user_id/devices", status_code=401
+    )
+    requests_mock.post(
+        URL_OAUTH_TOKEN,
+        [
+            {"status_code": 400, "json": {"error": "invalid_grant"}},
+            {"json": {"data": [{"access_token": other}]}},
+        ],
+    )
+    with pytest.raises(FlumeAuthError, match="different account"):
+        FlumeClient(auth).list_devices()
+    assert devices.call_count == 1
+    assert auth.user_id == "user_id"
+    assert auth.token == CONST_FLUME_TOKEN
+    assert auth.authorization_header == original_header
+    assert not saved

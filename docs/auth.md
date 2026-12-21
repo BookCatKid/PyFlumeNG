@@ -25,7 +25,7 @@ print(portal_client.list_notifications())
 
 Construction authenticates immediately unless a valid `flume_token` is supplied. Do not repeat the login by calling `retrieve_token()` after construction. Both auth objects automatically refresh near expiry and coordinate concurrent refreshes.
 
-Pass `recover_invalid_grant=True` to `PortalAuth` to try one fresh login when Flume explicitly rejects a refresh grant with HTTP 400 and `invalid_grant`. This works during setup and normal polling. Failed login attempts propagate to the caller. Timeouts, unrelated HTTP errors, and logout never trigger this fallback. The default is to raise `FlumeAuthError` for a rejected grant.
+Pass `recover_invalid_grant=True` to `PersonalAuth` or `PortalAuth` to try one fresh login when Flume explicitly rejects a refresh grant with HTTP 400 and `invalid_grant`. This works during setup and normal polling. Failed login attempts propagate to the caller. Timeouts, unrelated HTTP errors, and logout never trigger this fallback. The default is to raise `FlumeAuthError` for a rejected grant.
 
 If the API returns HTTP 401 again after the client refreshes and retries, it raises
 `FlumeUnauthorizedError`. Catch `FlumeAuthError` to handle rejected credentials or
@@ -33,6 +33,8 @@ If the API returns HTTP 401 again after the client refreshes and retries, it rai
 second time.
 
 ## Token persistence
+
+If a saved token mapping has invalid fields or unreadable claims, `PersonalAuth` signs in with the supplied credentials. Use `on_token_change` to save the replacement. A malformed login response raises `FlumeResponseError` and is never saved.
 
 Both auth modes accept `flume_token` and `on_token_change`. The callback receives a copy of each newly issued token pair after login or refresh and runs synchronously, so callers can persist rotated tokens before other requests proceed. Loading an unchanged token does not call it. A failed callback during refresh propagates its exception, and the pending token is offered again on the next authorization check.
 
