@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3 (2026-12-21)
 
 - Reject replacement Personal API tokens for a different account before saving or retrying a request.
 - Expose Retry-After delays in seconds for rate-limited requests.
