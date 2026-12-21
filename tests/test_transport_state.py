@@ -128,6 +128,30 @@ def test_non_json_401_refreshes_and_retries(requests_mock):
     ]
 
 
+def test_second_401_is_an_auth_and_http_error(requests_mock):
+    """Preserve the final response when refreshed credentials are rejected."""
+    from pyflumeng import FlumeAuthError, FlumeHTTPError
+    from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
+
+    auth = PersonalAuth("user", "password", "id", "secret", CONST_FLUME_TOKEN)
+    endpoint = f"/users/{auth.user_id}"
+    requests_mock.get(
+        f"{API_BASE_URL}{endpoint}",
+        [{"status_code": 401}, {"status_code": 401, "json": {"code": 42}}],
+    )
+    refresh = requests_mock.post(
+        URL_OAUTH_TOKEN, json={"data": [dict(CONST_FLUME_TOKEN)]}
+    )
+
+    with pytest.raises(FlumeAuthError) as exc:
+        FlumeClient(auth).request("GET", endpoint)
+
+    assert isinstance(exc.value, FlumeHTTPError)
+    assert exc.value.status_code == 401
+    assert exc.value.code == 42
+    assert refresh.call_count == 1
+
+
 def test_non_json_429_preserves_rate_limit_error(requests_mock):
     """Rate-limit errors do not depend on a JSON response envelope."""
     from pyflumeng.constants import API_BASE_URL

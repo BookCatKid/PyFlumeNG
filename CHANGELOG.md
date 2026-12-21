@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let Portal API callers opt in to one fresh login after an explicitly rejected refresh grant.
+- Report a second HTTP 401 as both an authentication error and an HTTP error.
 - Tighten typing for request options, paginated responses, token claims, and resource fields.
 - Support string and structured subscription targets, device IDs in alert queries, and both response status naming conventions.
 - Expose notification averages in the requested units. Only report gallons per minute for minute buckets with known units.

@@ -50,6 +50,10 @@ class FlumeHTTPError(FlumeResponseError):
         )
 
 
+class FlumeUnauthorizedError(FlumeHTTPError, FlumeAuthError):
+    """Raised when a request is still unauthorized after refreshing."""
+
+
 class FlumeRateLimitError(FlumeHTTPError):
     """Raised when Flume rejects a request because of rate limiting."""
 
