@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sign in again when a saved Personal API token has malformed access or refresh fields.
+
 ## 1.0.2 (2026-12-20)
 
 - Let Portal API callers opt in to one fresh login after an explicitly rejected refresh grant.

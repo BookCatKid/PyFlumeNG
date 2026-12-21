@@ -725,3 +725,45 @@ def test_rejected_recovery_login_does_not_loop(requests_mock):
         auth.refresh_token()
     assert login.call_count == 1
     assert auth.token == CONST_FLUME_TOKEN
+
+
+@pytest.mark.parametrize(
+    "cached",
+    [
+        {},
+        {"access_token": 42},
+        dict(CONST_FLUME_TOKEN, refresh_token=None),
+        dict(CONST_FLUME_TOKEN, refresh_token=42),
+    ],
+)
+def test_personal_invalid_cache_signs_in_once(requests_mock, cached):
+    """Invalid saved fields follow the same login path as invalid claims."""
+    changes = []
+    login = requests_mock.post(
+        URL_OAUTH_TOKEN, json={"data": [dict(CONST_FLUME_TOKEN)]}
+    )
+
+    auth = PersonalAuth(
+        "user", "password", "id", "secret", cached, on_token_change=changes.append
+    )
+    auth.ensure_valid()
+
+    assert login.call_count == 1
+    assert login.last_request.json()["grant_type"] == "password"
+    assert auth.token == CONST_FLUME_TOKEN
+    assert changes == [CONST_FLUME_TOKEN]
+
+
+def test_personal_invalid_cache_bad_login_response(requests_mock):
+    """A malformed server response must not trigger another login or be saved."""
+    changes = []
+    invalid = dict(CONST_FLUME_TOKEN, refresh_token=None)
+    login = requests_mock.post(URL_OAUTH_TOKEN, json={"data": [invalid]})
+
+    with pytest.raises(FlumeResponseError, match="refresh_token"):
+        PersonalAuth(
+            "user", "password", "id", "secret", invalid, on_token_change=changes.append
+        )
+
+    assert login.call_count == 1
+    assert not changes

@@ -280,8 +280,8 @@ class PersonalAuth:  # noqa: WPS214
             self.retrieve_token()
             return
 
-        validated = _validated_token(token)
         try:
+            validated = _validated_token(token)
             decoded = _token_claims(validated)
         except FlumeResponseError:
             if not refresh_invalid:

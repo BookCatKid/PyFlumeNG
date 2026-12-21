@@ -34,6 +34,8 @@ second time.
 
 ## Token persistence
 
+If a saved token mapping has invalid fields or unreadable claims, `PersonalAuth` signs in with the supplied credentials. Use `on_token_change` to save the replacement. A malformed login response raises `FlumeResponseError` and is never saved.
+
 Both auth modes accept `flume_token` and `on_token_change`. The callback receives a copy of each newly issued token pair after login or refresh and runs synchronously, so callers can persist rotated tokens before other requests proceed. Loading an unchanged token does not call it. A failed callback during refresh propagates its exception, and the pending token is offered again on the next authorization check.
 
 If the callback fails during construction, fix the storage problem before trying again. If `PortalAuth` refreshed a saved token and Flume rejects the old refresh token, omit `flume_token` to sign in again. Signing in creates a new session and does not revoke the previous one.
