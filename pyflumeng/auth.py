@@ -20,6 +20,7 @@ from uuid import uuid4
 import jwt  # install pyjwt
 from requests import RequestException, Response, Session
 
+from ._http import request_headers
 from .constants import (  # noqa: WPS300
     DEFAULT_TIMEOUT,
     PORTAL_API_URL,
@@ -326,7 +327,9 @@ class PersonalAuth:  # noqa: WPS214
 
         """
 
-        headers = {"content-type": "application/json"}
+        headers = request_headers(
+            self._http_session, {"content-type": "application/json"}
+        )
         response = self._http_session.request(
             "POST",
             URL_OAUTH_TOKEN,
@@ -419,6 +422,7 @@ class PortalAuth:  # noqa: WPS214
                     "state": state,
                     "response_type": "code",
                 },
+                headers=request_headers(self._http_session),
                 timeout=self._timeout,
             )
             _check_auth_response(response, self.rate_limit, "Can't open portal login")
@@ -433,6 +437,7 @@ class PortalAuth:  # noqa: WPS214
                     "state": state,
                 },
                 allow_redirects=False,
+                headers=request_headers(self._http_session),
                 timeout=self._timeout,
             )
 
@@ -501,7 +506,10 @@ class PortalAuth:  # noqa: WPS214
                     PORTAL_CLIENT_ID, refresh_token
                 )
             ),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            headers=request_headers(
+                self._http_session,
+                {"Content-Type": "application/x-www-form-urlencoded"},
+            ),
             timeout=self._timeout,
         )
         _check_auth_response(response, self.rate_limit, "Can't refresh portal token")
@@ -544,7 +552,9 @@ class PortalAuth:  # noqa: WPS214
                     response = self._http_session.post(
                         PORTAL_API_URL + "/oauth/logout",
                         json={"refresh_token": refresh_token},
-                        headers=self.authorization_header,
+                        headers=request_headers(
+                            self._http_session, self.authorization_header
+                        ),
                         timeout=self._timeout,
                     )
                     _check_auth_response(
@@ -583,7 +593,9 @@ class PortalAuth:  # noqa: WPS214
         response = self._http_session.post(
             PORTAL_OAUTH_TOKEN_URL,
             json=payload,
-            headers={"Content-Type": "application/json"},
+            headers=request_headers(
+                self._http_session, {"Content-Type": "application/json"}
+            ),
             timeout=self._timeout,
         )
         _check_auth_response(response, self.rate_limit, "Can't get portal token")

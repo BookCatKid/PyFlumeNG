@@ -23,6 +23,7 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 from requests import Response, Session
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ._http import request_headers
 from .auth import PersonalAuth, PortalAuth
 from .constants import API_BASE_URL, PORTAL_API_URL
 from .errors import (
@@ -285,10 +286,10 @@ class FlumeClient:
             self.auth.ensure_valid()
             with self.auth._refresh_lock:
                 sent_token = self.auth.token
-                kwargs["headers"] = {
-                    **headers,
-                    **(self.auth.authorization_header or {}),
-                }
+                kwargs["headers"] = request_headers(
+                    self._http_session,
+                    {**headers, **(self.auth.authorization_header or {})},
+                )
             response = self._http_session.request(
                 method.upper(),
                 url,
