@@ -440,6 +440,19 @@ def test_portal_resource_wrappers_match_frontend_routes(requests_mock):
     assert requests_mock.last_request.json() == {"active": False}
 
 
+def test_rule_schedule_collection_request(requests_mock):
+    url = (
+        PORTAL_API_URL
+        + "/users/12345/devices/device/rules/usage-alerts/rule/do-not-alert-schedules"
+    )
+    requests_mock.patch(url, json={"data": []})
+    client = FlumeClient(PortalAuth("u", "p", flume_token=token()))
+    payload = {"schedule_id": 16158, "active": False}
+    client.update_rule_schedules("device", "rule", payload)
+    assert requests_mock.last_request.url == url
+    assert requests_mock.last_request.json() == payload
+
+
 def test_delete_integration_supports_item_and_collection_routes(requests_mock):
     """Deleting an integration uses the requested route and optional API body."""
     url = PORTAL_API_URL + "/users/12345/devices/device/integrations"
@@ -1532,6 +1545,12 @@ def test_emergency_contacts_shared_access_relabel_profiles_and_accuracy_are_unpr
         lambda client: client.delete_subscription("subscription"),
         lambda client: client.grant_location_access("location", {}),
         lambda client: client.revoke_location_access("location", "access"),
+        lambda client: client.update_rule_schedules(
+            "device", "rule", {"active": False}
+        ),
+        lambda client: client.delete_integration(
+            "device", payload={"type": "SHUTOFF_VALVE"}
+        ),
         lambda client: client.update_span_type("device", "span", "OUTDOOR"),
         lambda client: client.submit_meter_accuracy("device", {}),
     ],
@@ -1587,3 +1606,85 @@ def test_api_client_repr_omits_secret():
     client = pyflumeng.ApiClient(name="demo", secret="private-value")
     assert "private-value" not in repr(client)
     assert client.secret == client.to_dict()["secret"] == "private-value"
+
+
+@pytest.fixture
+def portal():
+    return FlumeClient(PortalAuth("u", "p", flume_token=token()))
+
+
+ROOT = PORTAL_API_URL + "/users/12345"
+
+
+def test_portal_history_and_access(portal, requests_mock):
+    requests_mock.get(ROOT + "/notifications", json={"data": []})
+    portal.list_notifications(location_id=9)
+    qs = requests_mock.last_request.qs
+    assert "read" not in qs
+    assert qs["sort_field"] == ["created_datetime"] and qs["sort_direction"] == ["desc"]
+    requests_mock.delete(ROOT + "/locations/9/access/7", json={"data": []})
+    row = pyflumeng.LocationAccess(id=4, user_id=7)
+    portal.unshare_location(9, row.user_id)
+    requests_mock.patch(ROOT + "/locations/9", json={"data": []})
+    portal.update_location(
+        9, {"features": {"use_profile_for_disag": True}, "profile": {"residents": 3}}
+    )
+    assert requests_mock.last_request.json() == {
+        "features": {"use_profile_for_disag": True},
+        "profile": {"residents": 3},
+    }
+
+
+def test_valve_readback(portal, requests_mock):
+    url = ROOT + "/devices/d/integrations/5"
+    requests_mock.post(url + "/refresh", json={"data": []})
+    valve = {"info": {"state": "open"}}
+    requests_mock.get(url, json={"data": [valve]})
+    result = portal.refresh_valve("d", 5)
+    assert [r.method for r in requests_mock.request_history] == ["POST", "GET"]
+    assert result.state == "open" and result.to_dict() == valve
+    result.info.state = "close"
+    assert result.state == "close"
+    assert pyflumeng.Integration(state="open").state == "open"
+    assert pyflumeng.Integration().state is None
+
+
+def test_portal_email_lifecycle(portal, requests_mock):
+    url = ROOT + "/subscriptions"
+    requests_mock.get(
+        url,
+        [
+            {"json": {"data": rows}}
+            for rows in (
+                [],
+                [{"id": 2, "alert_type": "EMAIL", "notification_types": 65}],
+                [{"id": 2, "alert_type": "email", "notification_types": 1}],
+            )
+        ],
+    )
+    requests_mock.get(ROOT, json={"data": [{"email_address": "a@example.org"}]})
+    requests_mock.post(ROOT + "/locations/9/subscriptions", json={"data": []})
+    requests_mock.patch(url + "/2", json={"data": []})
+    requests_mock.delete(url + "/2", json={"data": []})
+    flag = NotificationPreference.USAGE_ALERT
+    assert portal.set_email_preference(9, flag, True) == 5
+    assert requests_mock.request_history[0].qs["emergency_contact"] == ["false"]
+    assert requests_mock.last_request.json() == {
+        "alert_info": {"type": "email", "info": "a@example.org"},
+        "notification_types": 5,
+    }
+    assert portal.set_email_preference(9, flag, False) == 64
+    assert requests_mock.last_request.json() == {"notification_types": 64}
+    assert portal.set_email_preference(9, flag, False) == 0
+    assert requests_mock.last_request.method == "DELETE"
+
+
+def test_meter_threshold_and_budget():
+    assert AccuracyResult(type="ACCURACY").can_check
+    assert AccuracyResult().passed is None
+    for sign in [-1, 1]:
+        assert AccuracyResult(accuracy=sign * 0.15).passed
+        assert not AccuracyResult(accuracy=sign * 0.151).passed
+    assert pyflumeng.build_budget_payload("Water", BudgetPeriod.DAILY, 200)[
+        "thresholds"
+    ] == [150]

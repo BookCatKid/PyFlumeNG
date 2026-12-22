@@ -1024,7 +1024,6 @@ class Integration(FlumeModel):
     id: Optional[ResourceId]
     type: Optional[str]
     info: IntegrationInfo | None
-    state: JSONValue
     status: JSONValue
     device_id: Optional[ResourceId]
 
@@ -1032,12 +1031,19 @@ class Integration(FlumeModel):
         "id": None,
         "type": None,
         "info": None,
-        "state": None,
         "status": None,
         "device_id": None,
     }
 
     nested = {"info": IntegrationInfo}
+
+    @property
+    def state(self) -> str | None:
+        """Read the reported valve state, including legacy flat responses."""
+        if self.info is not None and "state" in self.info:
+            return self.info.state
+        state = self.get("state")
+        return state if isinstance(state, str) else None
 
 
 class SpanDataPoint(FlumeModel):
@@ -1265,6 +1271,16 @@ class AccuracyResult(FlumeModel):
         "reading_diff": None,
         "queried_diff": None,
     }
+
+    @property
+    def can_check(self) -> bool:
+        """Whether the portal precheck permits a meter comparison."""
+        return self.type == "ACCURACY"
+
+    @property
+    def passed(self) -> bool | None:
+        """Whether the measured difference falls within the portal's 15% tolerance."""
+        return None if self.accuracy is None else abs(self.accuracy) <= 0.15
 
 
 class LocationProfiles(FlumeModel):

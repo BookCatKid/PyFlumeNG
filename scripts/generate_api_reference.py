@@ -148,6 +148,10 @@ def _model_fields(node: ast.ClassDef) -> list[tuple[str, str]]:
     for item in node.body:
         if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
             fields.append((item.target.id, _expr(item.annotation)))
+        elif isinstance(item, ast.FunctionDef) and item.returns is not None and any(
+            _expr(decorator) == "property" for decorator in item.decorator_list
+        ):
+            fields.append((item.name, _expr(item.returns)))
     return fields
 
 

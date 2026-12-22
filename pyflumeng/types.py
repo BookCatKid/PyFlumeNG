@@ -65,6 +65,7 @@ class LeakParams(PageParams, total=False):
 
 
 class LocationParams(PageParams, total=False):
+    profile: bool
     list_shared: bool
 
 
@@ -82,6 +83,7 @@ class AlertParams(PageParams, total=False):
 
 
 class SubscriptionParams(PageParams, total=False):
+    emergency_contact: bool
     alert_type: str
     notification_types: int
     notification_type: int
@@ -95,7 +97,8 @@ class ContactParams(PageParams, total=False):
     category: str
 
 
-class LocationFeaturesPayload(TypedDict):
+class LocationFeaturesPayload(TypedDict, total=False):
+    use_profile_for_disag: bool
     disaggregation: Literal["ENABLED", "DISABLED"]
 
 
@@ -111,6 +114,7 @@ class LocationPayload(TypedDict, total=False):
     insurer_id: ResourceId | None
     away_mode: bool
     features: LocationFeaturesPayload
+    profile: dict[str, bool | int | str | None]
 
 
 class UserPayload(TypedDict, total=False):
