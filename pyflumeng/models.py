@@ -7,7 +7,7 @@ field is retained in the model and included by :meth:`to_dict`.
 
 from collections.abc import MutableMapping
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from math import floor
 from typing import (
     ClassVar,
@@ -31,7 +31,7 @@ from .semantics import (
     set_notification_preference_bit,
     unknown_notification_preference_bits,
 )
-from .types import JSONDict, JSONValue, ResourceId
+from .types import Bucket, JSONDict, JSONValue, ResourceId
 
 ResponseT = TypeVar("ResponseT")
 
@@ -559,6 +559,7 @@ class NotificationExtra(FlumeModel):
     """Known fields in the portal notification ``extra`` object."""
 
     advanced_low_flow: bool
+    leak_id: ResourceId | None
     budget_start: Optional[str]
     budget_type: Optional[str]
     event_rule_name: Optional[str]
@@ -567,6 +568,7 @@ class NotificationExtra(FlumeModel):
 
     defaults = {
         "advanced_low_flow": False,
+        "leak_id": None,
         "budget_start": None,
         "budget_type": None,
         "event_rule_name": None,
@@ -1161,24 +1163,77 @@ class UsageBreakdown(FlumeModel):
         )
 
 
-class Leak(FlumeModel):
-    """Leak status or leak event."""
+class LeakQuery(FlumeModel):
+    """Graph window supplied with a leak event."""
 
-    id: Optional[ResourceId]
-    device_id: Optional[ResourceId]
-    active: bool
-    created_datetime: Optional[str]
+    since_datetime: str
+    until_datetime: str
+    bucket: Bucket | None
+    group_multiplier: int
+    tz: str | None
+
+    defaults = {
+        "since_datetime": "",
+        "until_datetime": "",
+        "bucket": None,
+        "group_multiplier": 1,
+        "tz": None,
+    }
+
+
+class Leak(FlumeModel):
+    """Current status or an individual smart leak event."""
+
+    id: ResourceId | None
+    leak_id: ResourceId | None
+    device_id: ResourceId | None
+    created_datetime: str | None
+    start_datetime: str | None
+    end_datetime: str | None
+    total_gpm: str | float | None
+    total_gallons: str | float | None
+    recent_usage_query: LeakQuery | None
     expected_usage_config_enabled: bool
     suppressed: bool
 
     defaults = {
         "id": None,
+        "leak_id": None,
         "device_id": None,
-        "active": False,
         "created_datetime": None,
+        "start_datetime": None,
+        "end_datetime": None,
+        "total_gpm": None,
+        "total_gallons": None,
+        "recent_usage_query": None,
         "expected_usage_config_enabled": False,
         "suppressed": False,
     }
+    nested = {"recent_usage_query": LeakQuery}
+
+    @property
+    def active(self) -> bool:
+        """Respect explicit status and distinguish a null end from an omitted end."""
+        if "active" in self:
+            return self["active"] is True
+        return "end_datetime" in self and self.end_datetime is None
+
+    @property
+    def duration(self) -> timedelta | None:
+        """Elapsed time for an ongoing or completed leak with known timestamps."""
+        if not self.start_datetime or (not self.end_datetime and not self.active):
+            return None
+        try:
+            start = datetime.fromisoformat(self.start_datetime)
+            if self.end_datetime:
+                end = datetime.fromisoformat(self.end_datetime)
+            elif start.tzinfo is not None:
+                end = datetime.now(timezone.utc)
+            else:
+                return None
+            return end - start if end >= start else None
+        except (TypeError, ValueError):
+            return None
 
 
 class PurchaseOption(FlumeModel):

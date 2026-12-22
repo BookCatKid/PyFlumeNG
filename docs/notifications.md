@@ -81,3 +81,20 @@ unrecognized units, or missing measurements.
 
 All exact signatures and return types are generated in the
 [API reference](api-reference.md).
+
+## Smart leak alerts
+
+Use the event linked to the notification even if the device has a different
+active leak now. The graph uses the supplied bucket and multiplier. A missing
+chart returns an empty list. Ordinary alert averages remain separate.
+
+```python
+leak = portal_client.get_notification_leak(notification)
+if leak is not None:
+    print(leak.active, leak.duration, leak.total_gpm, leak.total_gallons)
+    samples = portal_client.get_leak_usage(leak)
+```
+
+For the dashboard, use `get_active_leak(device_id)` to resolve current status
+to an event. `get_leak(device_id)` still returns the status itself. An ongoing
+event needs an offset-aware start time to calculate elapsed time reliably.

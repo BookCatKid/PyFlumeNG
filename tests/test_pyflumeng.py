@@ -1688,3 +1688,102 @@ def test_meter_threshold_and_budget():
     assert pyflumeng.build_budget_payload("Water", BudgetPeriod.DAILY, 200)[
         "thresholds"
     ] == [150]
+
+
+def test_smart_leak_chart(portal, requests_mock):
+    url = ROOT + "/devices/meter"
+    requests_mock.get(
+        url + "/leaks/active", json={"data": [{"active": True, "leak_id": 6}]}
+    )
+    window = {
+        "since_datetime": "2026-12-01 10:00:00",
+        "until_datetime": "2026-12-01 11:00:00",
+        "bucket": "MIN",
+        "group_multiplier": 3,
+        "tz": "America/Los_Angeles",
+    }
+    event = {
+        "id": 6,
+        "end_datetime": None,
+        "total_gpm": "0.20",
+        "total_gallons": "5.200",
+        "recent_usage_query": window,
+    }
+    requests_mock.get(url + "/leaks/6", json={"data": [event]})
+    requests_mock.post(
+        url + "/query", json={"data": [{"usage_history": [{"value": 0.6}]}]}
+    )
+    leak = portal.get_active_leak("meter")
+    assert leak.active and leak.total_gpm == "0.20" and leak.total_gallons == "5.200"
+    assert leak.recent_usage_query.tz == window["tz"]
+    assert portal.get_leak_usage(leak)[0].value == 0.6
+    query = requests_mock.last_request.json()["queries"][0]
+    assert query["types"] == ["all"] and query["group_multiplier"] == 3
+    assert "operation" not in query and "tz" not in query
+    assert "active" not in leak.to_dict()
+    leak.end_datetime = "2026-12-01T12:00:00Z"
+    assert not leak.active
+
+
+def test_historical_leak_never_uses_current_status(portal, requests_mock):
+    item = Notification(
+        device_id="meter", extra={"advanced_low_flow": True, "leak_id": 17}
+    )
+    requests_mock.get(
+        ROOT + "/devices/meter/leaks/17",
+        json={
+            "data": [
+                {
+                    "start_datetime": "2026-12-01T10:00:00-08:00",
+                    "end_datetime": "2026-12-01T19:00:00Z",
+                }
+            ]
+        },
+    )
+    leak = portal.get_notification_leak(item)
+    assert not leak.active and leak.duration == timedelta(hours=1)
+    assert portal.get_leak_usage(leak) == []
+    assert portal.get_notification_leak(Notification()) is None
+    assert not pyflumeng.Leak().active
+    assert not pyflumeng.Leak(active=False, end_datetime=None).active
+    assert requests_mock.call_count == 1
+
+
+def test_aggregate_response_shapes(portal, requests_mock):
+    url = ROOT + "/devices/d/query"
+    requests_mock.post(
+        url,
+        json={
+            "data": [
+                {
+                    "usage_history": {"value": 0},
+                    "notification_detail": {"value": 2},
+                    "usage_breakdown_total": {"value": 3},
+                }
+            ]
+        },
+    )
+    start, end = "2026-12-01 00:00:00", "2026-12-01 01:00:00"
+    assert (
+        portal.get_usage_history("d", start, end, "HR", operation="SUM")[0].value == 0
+    )
+    alert = Notification(
+        device_id="d",
+        extra={
+            "query": {"bucket": "MIN", "since_datetime": start, "until_datetime": end}
+        },
+    )
+    assert portal.get_notification_usage_detail(alert).average == 2
+    requests_mock.get(ROOT + "/devices/d/spans", json={"data": []})
+    assert portal.get_usage_breakdown("d", start, end).total_usage == 3
+
+
+def test_closed_leak_is_still_accessible_from_alert(portal, requests_mock):
+    url = ROOT + "/devices/d/leaks/"
+    requests_mock.get(url + "active", json={"data": [{"active": True, "leak_id": 0}]})
+    requests_mock.get(
+        url + "0", json={"data": [{"end_datetime": "2026-12-01T19:00:00Z"}]}
+    )
+    assert portal.get_active_leak("d") is None
+    alert = Notification(device_id="d", extra={"advanced_low_flow": True, "leak_id": 0})
+    assert portal.get_notification_leak(alert).active is False
