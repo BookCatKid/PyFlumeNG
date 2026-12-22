@@ -17,6 +17,8 @@ from pyflumeng import (
     SubscriptionAlertInfo,
     UsageAlert,
     UsageAlertQuery,
+    UsageQuery,
+    UsageSample,
     build_budget_payload,
     build_do_not_alert_schedule_payload,
     build_emergency_contact_payload,
@@ -34,6 +36,14 @@ from pyflumeng.types import (
 
 
 def check_client(client: FlumeClient) -> None:
+    window = UsageQuery("d", "start", "end", "HR", previous_period="P1D")
+    assert_type(client.query_many({"home": window}), dict[str, list[UsageSample]])
+    assert_type(client.export_usage("d", "start", "end", "day"), str)
+    assert_type(
+        client.get_dashboard_usage("d", "start", "end", "day")[0].previous,
+        UsageSample | None,
+    )
+    assert_type(client.get_active_leak("d"), Leak | None)
     path = "/devices"
     assert_type(client.list_devices(location=True, type=2), list[Device])
     assert_type(client.get_device("meter", location=True), Device | None)

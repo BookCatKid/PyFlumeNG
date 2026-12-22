@@ -1,6 +1,7 @@
 """Shared public typing aliases for PyFlumeNG."""
 
 from collections.abc import Callable, Iterable, MutableMapping, Sequence
+from dataclasses import dataclass
 from typing import (
     Dict,
     List,
@@ -40,6 +41,22 @@ Units = Literal[
 SortDirection = Literal["ASC", "DESC", "asc", "desc"]
 QueryParam = JSONPrimitive | Sequence[str | int | float]
 RequestParams = Mapping[str, QueryParam]
+
+
+@dataclass(frozen=True, slots=True)
+class UsageQuery:
+    """One sensor window in a named batch of usage queries."""
+
+    device_id: ResourceId
+    since_datetime: str
+    until_datetime: str | None
+    bucket: Bucket
+    group_multiplier: int = 1
+    operation: Operation | None = None
+    units: Units = "GALLONS"
+    sort_direction: SortDirection = "ASC"
+    types: Sequence[str] | None = None
+    previous_period: PreviousPeriod | None = None
 
 
 class PageParams(TypedDict, total=False):

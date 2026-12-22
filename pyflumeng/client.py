@@ -1,13 +1,17 @@
 """Complete resource client for documented and portal-discovered Flume routes."""
 
+import csv
+import json
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 from math import ceil
 from threading import Lock
 from typing import (
     Dict,
     Iterator,
     List,
+    Literal,
     Optional,
     Sequence,
     Set,
@@ -127,6 +131,7 @@ from .types import (
     TransportOptions,
     Units,
     UsageAlertRulePayload,
+    UsageQuery,
     UserPayload,
 )
 
@@ -620,41 +625,150 @@ class FlumeClient:
         previous_period: PreviousPeriod | None = None,
     ) -> List[UsageSample]:
         """Query bucketed water usage and optional appliance breakdowns."""
-        direction = sort_direction.upper()
-        query: JSONDict = {
-            "request_id": "usage_history",
-            "since_datetime": since_datetime,
-            "bucket": bucket.upper(),
-            "group_multiplier": group_multiplier,
-            "units": units.upper(),
-            "sort_direction": direction,
-        }
-        if until_datetime is not None:
-            query["until_datetime"] = until_datetime
-        if operation is not None:
-            query["operation"] = operation.upper()
-        if previous_period is not None:
-            query["previous_period"] = previous_period
-        if types is not None:
-            filters = (types,) if isinstance(types, str) else types
-            normalize = str.lower if isinstance(self.auth, PortalAuth) else str.upper
-            query["types"] = [normalize(item) for item in filters]
-        samples: list[UsageSample] = []
-        for result in self.query(device_id, {"queries": [query]}):
-            rows = result.get("usage_history", [])
-            if operation and isinstance(rows, Mapping) and "value" in rows:
-                rows = [rows]
-            if not isinstance(rows, list):
-                raise FlumeResponseError("Expected a list of usage samples")
-            for row in rows:
-                if not isinstance(row, Mapping):
-                    raise FlumeResponseError("Expected a usage sample object")
-                samples.append(UsageSample(row))
-        return sorted(
-            samples,
-            key=lambda sample: sample.datetime or "",
-            reverse=direction == "DESC",
+        window = UsageQuery(
+            device_id,
+            since_datetime,
+            until_datetime,
+            bucket,
+            group_multiplier=group_multiplier,
+            operation=operation,
+            units=units,
+            sort_direction=sort_direction,
+            types=(types,) if isinstance(types, str) else types,
+            previous_period=previous_period,
         )
+        return self.query_many({"usage_history": window}).get("usage_history", [])
+
+    def query_many(
+        self, queries: Mapping[str, UsageQuery]
+    ) -> dict[str, list[UsageSample]]:
+        """Group named queries by device and match results by request ID."""
+        grouped: dict[str, list[JSONValue]] = {}
+        normalize = str.lower if isinstance(self.auth, PortalAuth) else str.upper
+        for key, window in queries.items():
+            if not key:
+                raise ValueError("Each usage query needs a nonempty request ID")
+            body: JSONDict = {
+                "request_id": key,
+                "since_datetime": window.since_datetime,
+                "bucket": window.bucket.upper(),
+                "group_multiplier": window.group_multiplier,
+                "units": window.units.upper(),
+                "sort_direction": window.sort_direction.upper(),
+            }
+            if window.until_datetime is not None:
+                body["until_datetime"] = window.until_datetime
+            if window.operation:
+                body["operation"] = window.operation.upper()
+            if window.previous_period:
+                body["previous_period"] = window.previous_period
+            if window.types is not None:
+                filters = (
+                    (window.types,) if isinstance(window.types, str) else window.types
+                )
+                body["types"] = [normalize(item) for item in filters]
+            grouped.setdefault(str(window.device_id), []).append(body)
+
+        samples: dict[str, list[UsageSample]] = {}
+        for device, batch in grouped.items():
+            for result in self.query(device, {"queries": batch}):
+                for key, rows in result.items():
+                    if key not in queries or str(queries[key].device_id) != device:
+                        continue
+                    if (
+                        queries[key].operation
+                        and isinstance(rows, Mapping)
+                        and "value" in rows
+                    ):
+                        rows = [rows]
+                    if not isinstance(rows, list):
+                        raise FlumeResponseError("Expected a list of usage samples")
+                    series = samples.setdefault(key, [])
+                    for row in rows:
+                        if not isinstance(row, Mapping):
+                            raise FlumeResponseError("Expected a usage sample object")
+                        series.append(UsageSample(row))
+        for key, series in samples.items():
+            series.sort(
+                key=lambda sample: sample.datetime or "",
+                reverse=queries[key].sort_direction.upper() == "DESC",
+            )
+        return {key: samples[key] for key in queries if key in samples}
+
+    def export_usage(
+        self,
+        device_id: ResourceId,
+        since_datetime: str,
+        until_datetime: str,
+        scale: DashboardScale,
+        *,
+        units: Units = "GALLONS",
+        format: Literal["csv", "json"] = "csv",
+    ) -> str:
+        """Export dashboard history as CSV or JSON in device-local time."""
+        if format not in ("csv", "json"):
+            raise ValueError("Expected csv or json")
+        start = datetime.fromisoformat(since_datetime)
+        end = datetime.fromisoformat(until_datetime)
+        if start.tzinfo is not None or end.tzinfo is not None:
+            raise ValueError("Use local timestamps without a UTC offset")
+        bucket, _ = DASHBOARD_SCALES[scale]
+        # The export dialog rounds both endpoints down to the output bucket.
+        start = start.replace(second=0, microsecond=0)
+        end = end.replace(second=0, microsecond=0)
+        if bucket != "MIN":
+            start, end = start.replace(minute=0), end.replace(minute=0)
+        if bucket in ("DAY", "MON"):
+            start, end = start.replace(hour=0), end.replace(hour=0)
+        if bucket == "MON":
+            start, end = start.replace(day=1), end.replace(day=1)
+        if start >= end:
+            raise ValueError("The export needs at least one complete bucket")
+        # Scale limits come from the portal export dialog. It reserves two points
+        # per window and rejects exports beyond 3,500 times the scale limit.
+        limit = {"MIN": 300, "HR": 300, "DAY": 100, "MON": 24}[bucket]
+        if bucket == "MON":
+            count = (end.year - start.year) * 12 + end.month - start.month
+        else:
+            step = {
+                "MIN": timedelta(minutes=1),
+                "HR": timedelta(hours=1),
+                "DAY": timedelta(days=1),
+            }[bucket]
+            count = (end - start) // step
+        if count > 3500 * limit:
+            raise ValueError("Export range is too large for this scale")
+        size = limit - 2
+        if bucket == "MON" and isinstance(self.auth, PersonalAuth):
+            size = 12  # Personal queries cover at most one year.
+        windows: dict[str, UsageQuery] = {}
+        while count:
+            length = min(size, count)
+            if bucket == "MON":
+                year, month = divmod(start.month - 1 + length, 12)
+                stop = start.replace(year=start.year + year, month=month + 1)
+            else:
+                stop = start + step * length
+            count -= length
+            windows[f"export_{len(windows)}"] = UsageQuery(
+                device_id,
+                start.isoformat(" "),
+                stop.isoformat(" "),
+                bucket,
+                units=units,
+            )
+            start = stop
+        series = self.query_many(windows)
+        if series.keys() != windows.keys():
+            raise FlumeResponseError("Incomplete export: missing a usage window")
+        rows = (sample for key in windows for sample in series[key])
+        if format == "json":
+            return json.dumps([sample.to_dict() for sample in rows])
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow(("datetime", units.lower().replace("_", " ")))
+        writer.writerows((sample.datetime, sample.value) for sample in rows)
+        return output.getvalue()
 
     def get_dashboard_usage(
         self,

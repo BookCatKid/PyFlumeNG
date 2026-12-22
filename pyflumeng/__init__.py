@@ -70,8 +70,10 @@ from .semantics import (  # noqa: WPS300, F401
     set_notification_preference_bit,
     unknown_notification_preference_bits,
 )
+from .types import UsageQuery
 
 __all__ = [
+    "UsageQuery",
     "PersonalAuth",
     "PortalAuth",
     "FlumeClient",
