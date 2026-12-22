@@ -1,5 +1,7 @@
 """PyFlumeNG setuptools configuration."""
 
+from runpy import run_path
+
 import setuptools
 
 with open("README.md", "r", encoding="utf-8") as fh:
@@ -7,7 +9,7 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setuptools.setup(
     name="PyFlumeNG",
-    version="1.0.3",
+    version=run_path("pyflumeng/_version.py")["__version__"],
     author="ChrisMandich",
     author_email="Chris@Mandich.net",
     description="Complete Flume API client with Personal API and portal capabilities",
