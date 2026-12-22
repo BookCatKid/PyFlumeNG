@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4 (2026-12-22)
+
+- Send a versioned `PyFlumeNG` User-Agent on authentication and API requests while preserving caller-provided identification.
+
 ## 1.0.3 (2026-12-21)
 
 - Reject replacement Personal API tokens for a different account before saving or retrying a request.
