@@ -330,9 +330,30 @@ class LocationFeatures(FlumeModel):
     }
 
 
+DASHBOARD_INDOOR_TYPES = (
+    "shower",
+    "toilet",
+    "softener",
+    "dish_washer",
+    "clothes_washer",
+)
+
+
+class ProfileAppliance(FlumeModel):
+    """One appliance setting in a grouped household profile."""
+
+    field: str
+    display: str
+    value: bool
+    defaults = {"field": "", "display": "", "value": False}
+
+
 class LocationProfile(FlumeModel):
     """Household fixture/profile values returned with portal locations."""
 
+    indoor: list[ProfileAppliance]
+    outdoor: list[ProfileAppliance]
+    nested = {"indoor": ProfileAppliance, "outdoor": ProfileAppliance}
     residents: int
     bathrooms: int
     auto_fill_pool: bool
@@ -356,6 +377,8 @@ class LocationProfile(FlumeModel):
     wifi_irrigation_controller: bool
 
     defaults = {
+        "indoor": [],
+        "outdoor": [],
         "residents": 0,
         "bathrooms": 0,
         "auto_fill_pool": False,
@@ -436,6 +459,48 @@ class Location(FlumeModel):
         "features": LocationFeatures,
         "profile": LocationProfile,
     }
+
+    @property
+    def dashboard_appliances(self) -> list[str]:
+        """Return available series from the portal's active appliance list and profile."""
+        if self.features and self.features.disaggregation.lower() in {
+            "off",
+            "background",
+            "disabled",
+        }:
+            return ["all"]
+        profile = self.profile
+        if (
+            not self.features
+            or not self.features.use_profile_for_disag
+            or profile is None
+        ):
+            return ["all", "indoor", *DASHBOARD_INDOOR_TYPES, "outdoor"]
+        if "indoor" in profile or "outdoor" in profile:
+            inside = {a.field for a in profile.indoor if a.value}
+            outside = {a.field for a in profile.outdoor if a.value}
+        else:
+            fields = {key for key, value in profile.items() if value is True}
+            outside = fields & {
+                "sprinklers",
+                "hose_irrigation",
+                "drip_irrigation",
+                "soaker_hose",
+                "wifi_irrigation_controller",
+                "non_wifi_irrigation_controller",
+                "manual_fill_pool",
+                "auto_fill_pool",
+            }
+            inside = fields - outside
+        if "water_softener" in inside:
+            inside.add("softener")
+        choices = ["all"]
+        if outside:
+            choices.append("outdoor")
+        if inside:
+            choices.append("indoor")
+        choices.extend(key for key in DASHBOARD_INDOOR_TYPES if key in inside)
+        return choices
 
 
 class Device(FlumeModel):
@@ -698,7 +763,44 @@ class UsageSample(FlumeModel):
     types: Optional[Dict[str, float]]
     predicted: Optional[bool]
 
-    defaults = {"datetime": None, "value": None, "types": None, "predicted": None}
+    previous: Optional["UsageSample"]
+
+    defaults = {
+        "datetime": None,
+        "value": None,
+        "types": None,
+        "predicted": None,
+        "previous": None,
+    }
+
+    def chart_values(self, *appliances: str) -> dict[str, float]:
+        """Split a bucket into the selected, non-overlapping dashboard series."""
+        if self.value is None:
+            raise ValueError("A dashboard bucket needs a total value")
+        selected = dict.fromkeys((key.lower() for key in appliances), 0.0) or {
+            "all": 0.0
+        }
+        if selected.keys() - {"all", "indoor", "outdoor", *DASHBOARD_INDOOR_TYPES}:
+            raise ValueError("Unsupported dashboard series")
+        types = {key.lower(): value for key, value in (self.types or {}).items()}
+        for key in selected:
+            if key not in {"indoor", "outdoor", "all"}:
+                selected[key] = types.get(key, 0.0)
+        outdoor = types.get("outdoor", 0.0)
+        if "indoor" in selected:
+            selected["indoor"] = (
+                self.value
+                - outdoor
+                - sum(selected.get(key, 0.0) for key in DASHBOARD_INDOOR_TYPES)
+            )
+        if "outdoor" in selected:
+            selected["outdoor"] = outdoor
+        if "all" in selected:
+            selected["all"] = self.value - sum(selected.values())
+        return {key: max(0.0, value) for key, value in selected.items()}
+
+
+UsageSample.nested = {"previous": UsageSample}
 
 
 class CurrentFlow(FlumeModel):
@@ -1091,6 +1193,35 @@ class Span(FlumeModel):
         "version": "",
     }
 
+    @property
+    def duration(self) -> timedelta | None:
+        """Return the elapsed event time when both timestamps are valid."""
+        try:
+            elapsed = datetime.fromisoformat(self.end) - datetime.fromisoformat(
+                self.start
+            )
+        except (TypeError, ValueError):
+            return None
+        return elapsed if elapsed >= timedelta() else None
+
+    @property
+    def chart_data(self) -> list[SpanDataPoint]:
+        """Average consecutive event readings without modifying the source series."""
+        duration = self.duration
+        size = 6 if duration is not None and duration <= timedelta(minutes=1) else 12
+        points = []
+        for offset in range(0, len(self.data), size):
+            group = self.data[offset : offset + size]
+            points.append(
+                SpanDataPoint(
+                    {
+                        "datetime": group[0].datetime,
+                        "value": sum(item.value for item in group) / len(group),
+                    }
+                )
+            )
+        return points
+
 
 Span.nested = {"data": SpanDataPoint}
 
@@ -1137,7 +1268,7 @@ class UsageBreakdownCategory(FlumeModel):
 
 
 class UsageBreakdown(FlumeModel):
-    """Dashboard-ready usage totals aggregated from classified spans."""
+    """Usage totals aggregated from classified events."""
 
     since_datetime: str
     until_datetime: str

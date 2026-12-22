@@ -106,7 +106,7 @@ for span in spans:
 
 The date strings use the exact `YYYY-MM-DD HH:MM:SS` format used by Flume's
 current customer portal. `units` defaults to `"gallons"`. If `span_types` is
-omitted, PyFlumeNG sends the known portal classification set (`IRRIGATION`,
+omitted, PyFlumeNG sends the portal event classification set (
 `OUTDOOR`, `INDOOR`, `SHOWER`, `TOILET`, `SOFTENER`, `CLOTHES_WASHER`,
 `DISH_WASHER`, `POOL`, and `REVERSE_OSMOSIS`). Pass your own sequence of strings
 to filter it.
@@ -117,9 +117,34 @@ Live portal responses contained `id`, `type`, `start`, `end`, `data`,
 numeric `value`. PersonalAuth returned 404 for this endpoint during live
 validation, while PortalAuth returned the span data on a supported device.
 
-For dashboards, `get_usage_breakdown()` performs the portal-specific
-aggregation step and returns a typed `UsageBreakdown` instead of making callers
-reconstruct it themselves:
+For the portal's stacked chart, use the selected series on each bucket.
+The server supplies the previous interval and its prediction flag when available.
+
+```python
+samples = client.get_dashboard_usage(
+    device_id, "2026-09-01 00:00:00", "2026-09-02 00:00:00", "day"
+)
+for sample in samples:
+    print(sample.chart_values("indoor", "outdoor", "shower"))
+    if sample.previous is not None:
+        print(sample.previous.chart_values("indoor", "outdoor", "shower"))
+```
+
+Use `location.dashboard_appliances` for the series available to the household.
+The query includes pool and reverse osmosis readings in `sample.types`, but
+the portal excludes them from its selectable series. Indoor includes every
+indoor subcategory that is not separately selected.
+The hour, day, week, month and year scales request comparisons of PT1H, P1D,
+P1W, P1M and P1Y respectively. You can also set `previous_period` on
+`get_usage_history`. The caller supplies the local start and exclusive end.
+
+For event review, use `span.duration` and `span.chart_data` for a condensed
+series. Filter location span types by `can_view` for display. Pass the selected
+`SpanType` to `update_span_type` to enforce its `can_relabel` flag.
+
+For a summary of classified events including raw IRRIGATION spans, use
+`get_usage_breakdown()`. It subtracts all explicit events from the indoor
+remainder regardless of which categories you display.
 
 ```python
 breakdown = client.get_usage_breakdown(

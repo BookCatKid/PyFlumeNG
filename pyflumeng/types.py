@@ -22,6 +22,8 @@ JSONDict = Dict[str, JSONValue]
 JSONList = List[JSONValue]
 ResourceId = Union[int, str]
 Bucket = Literal["MIN", "HR", "DAY", "MON", "YR", "min", "hr", "day", "mon", "yr"]
+DashboardScale = Literal["hour", "day", "week", "month", "year"]
+PreviousPeriod = Literal["PT1H", "P1D", "P1W", "P1M", "P1Y"]
 Operation = Literal[
     "SUM", "AVG", "MIN", "MAX", "CNT", "sum", "avg", "min", "max", "cnt"
 ]
