@@ -131,6 +131,49 @@ def _minute_sums(name: str, start: str, end: str, units: str) -> List[JSONDict]:
     return queries
 
 
+def _day_history_queries(
+    query: JSONDict, start: str, end: str, group_multiplier: int
+) -> List[JSONDict]:
+    """Split DAY history on native midnight-aligned bucket boundaries."""
+    if not 1 <= group_multiplier <= 100:
+        return [query]
+    try:
+        since = datetime.fromisoformat(start)
+        until = datetime.fromisoformat(end)
+    except ValueError:
+        return [query]
+    if since.tzinfo is not None or until.tzinfo is not None or since >= until:
+        return [query]
+
+    # Flume caps DAY queries at 100 points and limits the time span to a year.
+    window = timedelta(days=min(100, 365 // group_multiplier) * group_multiplier)
+    boundary = since.replace(hour=0, minute=0, second=0, microsecond=0) + window
+    if boundary >= until:
+        return [query]
+
+    parts: List[JSONDict] = []
+    while boundary < until:
+        parts.append(
+            {
+                **query,
+                "request_id": f"usage_history_{len(parts)}",
+                "since_datetime": start,
+                "until_datetime": boundary.isoformat(" "),
+            }
+        )
+        start = boundary.isoformat(" ")
+        boundary += window
+    parts.append(
+        {
+            **query,
+            "request_id": f"usage_history_{len(parts)}",
+            "since_datetime": start,
+            "until_datetime": end,
+        }
+    )
+    return parts
+
+
 def _sum_results(response: QueryResult, ids: List[str]) -> Optional[float]:
     """Do not report a partial total when a query has missing data."""
     total = 0.0
@@ -583,7 +626,11 @@ class FlumeClient:
         sort_direction: str = "ASC",
         types: Optional[Union[str, Sequence[str]]] = None,
     ) -> List[UsageSample]:
-        """Query bucketed water usage and optional appliance breakdowns."""
+        """Query bucketed water usage and optional appliance breakdowns.
+
+        DAY time series are split into queries of at most 100 buckets and one
+        year when necessary. Aggregate operations are passed through to Flume.
+        """
         query: JSONDict = {
             "request_id": "usage_history",
             "since_datetime": since_datetime,
@@ -599,15 +646,62 @@ class FlumeClient:
         if types is not None:
             filters = (types,) if isinstance(types, str) else types
             query["types"] = [item.upper() for item in filters]
+        day_series = bucket.upper() == "DAY" and operation is None
+        queries = (
+            _day_history_queries(
+                query, since_datetime, until_datetime, group_multiplier
+            )
+            if day_series and until_datetime is not None
+            else [query]
+        )
+        try:
+            results = self.query(device_id, {"queries": [*queries]})
+        except FlumeHTTPError as err:
+            if not (
+                day_series
+                and until_datetime is None
+                and err.code == 94
+                and err.detailed
+                in (
+                    ["Can only query 100 data points for a DAY query"],
+                    ["Can only query one year of data"],
+                )
+            ):
+                raise
+            device = self.get_device(device_id, location=True)
+            if device is None or device.location is None or not device.location.tz:
+                raise
+            try:
+                zone = ZoneInfo(device.location.tz)
+            except ZoneInfoNotFoundError:
+                raise err from None
+            end = (
+                datetime.now(zone)
+                .replace(tzinfo=None)
+                .isoformat(" ", timespec="seconds")
+            )
+            queries = _day_history_queries(query, since_datetime, end, group_multiplier)
+            if len(queries) == 1:
+                raise
+            results = self.query(device_id, {"queries": [*queries]})
+
+        request_ids = [str(part["request_id"]) for part in queries]
+        missing = set(request_ids)
         samples: list[UsageSample] = []
-        for result in self.query(device_id, {"queries": [query]}):
-            rows = result.get("usage_history", [])
-            if not isinstance(rows, list):
-                raise FlumeResponseError("Expected a list of usage samples")
-            for row in rows:
-                if not isinstance(row, Mapping):
-                    raise FlumeResponseError("Expected a usage sample object")
-                samples.append(UsageSample(row))
+        for result in results:
+            for request_id in request_ids:
+                if request_id not in result:
+                    continue
+                missing.discard(request_id)
+                rows = result[request_id]
+                if not isinstance(rows, list):
+                    raise FlumeResponseError("Expected a list of usage samples")
+                for row in rows:
+                    if not isinstance(row, Mapping):
+                        raise FlumeResponseError("Expected a usage sample object")
+                    samples.append(UsageSample(row))
+        if len(queries) > 1 and missing:
+            raise FlumeResponseError("Incomplete usage history")
         return sorted(
             samples,
             key=lambda sample: sample.datetime or "",
