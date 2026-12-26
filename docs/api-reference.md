@@ -9,10 +9,12 @@ Run `python scripts/generate_api_reference.py` after changing public APIs, or us
 
 Interact with API Authentication.
 
-- `PersonalAuth(username: str, password: str, client_id: str, client_secret: str, flume_token: Optional[Mapping[str, object]] = None, http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT, on_token_change: Optional[Callable[[FlumeToken], None]] = None, recover_invalid_grant: bool = False) -> None`
+- `PersonalAuth(username: str, password: str, client_id: str, client_secret: str, flume_token: Optional[Mapping[str, object]] = None, http_session: Optional[Session] = None, timeout: float = DEFAULT_TIMEOUT, on_token_change: Optional[Callable[[FlumeToken], None]] = None, recover_invalid_grant: bool = False, *, flume_token_file: str | Path | None = None) -> None`
   Initialize the data object.
 - `token: Optional[FlumeToken]` (property)
       Return authorization token for session.
+- `save_token_file(path: str | Path) -> None`
+  Save a separately validated login once, without enabling automatic storage.
 - `refresh_token() -> None`
   Refresh authorization token for session.
 - `refresh() -> None`

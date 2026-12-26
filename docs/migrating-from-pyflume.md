@@ -16,10 +16,10 @@ auth = PersonalAuth(username, password, client_id, client_secret)
 client = FlumeClient(auth)
 ```
 
-- **PyFlume 0.6.5** accepts a file path as the fifth argument. PyFlumeNG expects
-  a token mapping there. Load the existing JSON file and pass its contents as
-  `flume_token=`. Use `on_token_change=` to save replacements. See the
-  [token storage example](auth.md#token-persistence) before removing the old file.
+- **PyFlume 0.6.5** accepts a file path as the fifth argument. Pass the same
+  path as `flume_token_file=path` to keep the existing JSON cache. PyFlumeNG
+  reserves the fifth positional argument for a token mapping and writes no
+  file by default. See [token storage](auth.md#token-persistence).
 - **PyFlume 0.8.7** already accepts a token mapping. Keep passing it as
   `flume_token=` and use the callback to persist each new token.
 - Without a saved token, construction signs in immediately. Requests check

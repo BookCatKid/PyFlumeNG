@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in JSON token storage to `PersonalAuth` with `flume_token_file`, including support for existing PyFlume 0.6.5 caches.
+
 ## 1.0.4 (2026-12-22)
 
 - Send a versioned `PyFlumeNG` User-Agent on authentication and API requests while preserving caller-provided identification.

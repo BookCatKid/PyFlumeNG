@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from threading import RLock
 from typing import (
     Callable,
@@ -21,6 +22,7 @@ import jwt  # install pyjwt
 from requests import RequestException, Response, Session
 
 from ._http import request_headers
+from ._token_file import token_file
 from .constants import (  # noqa: WPS300
     DEFAULT_TIMEOUT,
     PORTAL_API_URL,
@@ -154,6 +156,8 @@ class PersonalAuth:  # noqa: WPS214
         timeout: float = DEFAULT_TIMEOUT,
         on_token_change: Optional[Callable[[FlumeToken], None]] = None,
         recover_invalid_grant: bool = False,
+        *,
+        flume_token_file: str | Path | None = None,
     ) -> None:
         """
 
@@ -164,7 +168,8 @@ class PersonalAuth:  # noqa: WPS214
             password: Password to authenticate.
             client_id: API client id.
             client_secret: API client secret.
-            flume_token: Pass flume token to variable.
+            flume_token: Initial token supplied by the caller.
+            flume_token_file: Optional JSON file managed by PersonalAuth.
             http_session: Requests Session()
             timeout: Requests timeout for throttling.
             on_token_change: Called with newly obtained Personal API tokens.
@@ -172,6 +177,15 @@ class PersonalAuth:  # noqa: WPS214
 
         """
 
+        if flume_token_file is not None and (
+            flume_token is not None or on_token_change is not None
+        ):
+            raise ValueError(
+                "Use flume_token_file without flume_token or on_token_change"
+            )
+        self._file = (
+            token_file(flume_token_file) if flume_token_file is not None else None
+        )
         self._creds: Dict[str, str] = {
             "client_id": client_id,
             "client_secret": client_secret,
@@ -188,15 +202,18 @@ class PersonalAuth:  # noqa: WPS214
         self._recover_invalid_grant = recover_invalid_grant
         self._on_token_change = on_token_change
         self._pending_token_change: Optional[FlumeToken] = None
-        self._refresh_lock = RLock()
+        self._refresh_lock = self._file.lock if self._file else RLock()
         self._token: Optional[FlumeToken] = None
         self._decoded_token: Optional[_TokenClaims] = None
         self.user_id: Optional[ResourceId] = None
         self.authorization_header: Optional[Dict[str, str]] = None
         self.rate_limit: RateLimitState = RateLimitState(120)
 
-        self._load_token(flume_token)
-        self._verify_token()
+        with self._refresh_lock:
+            self._load_token(self._file.load() if self._file else flume_token)
+            if self._file and self._token:
+                self._file.latest = self._token.copy()
+            self._verify_token()
 
     @property
     def token(self) -> Optional[FlumeToken]:
@@ -209,9 +226,35 @@ class PersonalAuth:  # noqa: WPS214
         """
         return self._token
 
+    def save_token_file(self, path: str | Path) -> None:
+        """Save a separately validated login once, without enabling automatic storage."""
+        if self._file is not None:
+            raise ValueError("Automatic token storage is already enabled")
+        store = token_file(path)
+        with self._refresh_lock, store.lock:
+            assert self._token is not None
+            store.replace(self._token)
+
+    def _sync_file(self) -> bool:
+        """Adopt a peer rotation and report whether the access token changed."""
+        if self._file is None:
+            return False
+        self._file.flush()
+        if self._file.latest is None or self._file.latest == self._token:
+            return False
+        previous = self._token
+        self._load_token(self._file.latest, refresh_invalid=False)
+        return (
+            previous is None
+            or previous["access_token"] != self._file.latest["access_token"]
+        )
+
     def refresh_token(self) -> None:
         """Refresh authorization token for session."""
         with self._refresh_lock:
+            if self._sync_file():
+                self._verify_token()
+                return
             self._notify_token_change()
             if self._token is None or not self._token.get("refresh_token"):
                 self.retrieve_token()
@@ -232,6 +275,7 @@ class PersonalAuth:  # noqa: WPS214
     def ensure_valid(self) -> None:
         """Refresh when the personal token approaches expiry."""
         with self._refresh_lock:
+            self._sync_file()
             self._notify_token_change()
             self._verify_token()
 
@@ -265,12 +309,11 @@ class PersonalAuth:  # noqa: WPS214
                 raise
             self.retrieve_token()
             return
-        if (
-            self._token == received
-            and self._token != previous
-            and self._on_token_change is not None
-        ):
-            self._pending_token_change = received.copy()
+        if self._token == received and self._token != previous:
+            if self._file is not None:
+                self._file.save(received)
+            elif self._on_token_change is not None:
+                self._pending_token_change = received.copy()
         self._notify_token_change()
 
     def _notify_token_change(self) -> None:
