@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sync and async list methods now treat `limit` as a total result cap. Omit it to fetch all matches. Use `iter_pages()` to control page size while traversing the full collection.
+
 ## 1.0.6 (2026-12-25)
 
 - Honor Retry-After across concurrent requests sharing an async authentication client. Queued requests now report the remaining delay without repeating the rate-limited grant.

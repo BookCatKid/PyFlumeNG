@@ -10,7 +10,11 @@ client = FlumeClient(auth)
 notifications = client.list_notifications(read=False)
 ```
 
-The client follows every page. Use `iter_pages()` if you need page-by-page processing. `get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
+Use `list_notifications(read=None, sort_direction="DESC", limit=50)` for the
+newest 50 notifications, including read alerts. Omit `limit` to fetch all matches.
+Use `iter_pages()` to process one page at a time.
+
+`get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
 
 The Personal API can return a string in `Subscription.alert_info`. The
 portal can return a `SubscriptionAlertInfo` object. Check the type before

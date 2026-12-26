@@ -1,6 +1,6 @@
 """Complete resource client for documented and portal-discovered Flume routes."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from typing import (
@@ -106,6 +106,7 @@ from .types import (
 )
 
 ModelT = TypeVar("ModelT", bound=FlumeModel)
+_DEFAULT_PAGE_SIZE = 2000
 
 
 def _minute_sums(name: str, start: str, end: str, units: str) -> List[JSONDict]:
@@ -453,14 +454,33 @@ class FlumeClient:
         params: RequestParams | PageParams | None = None,
         model: Type[FlumeModel] = FlumeModel,
     ) -> Sequence[FlumeModel]:
-        """Fetch every page from a paginated Flume list endpoint."""
-        results: List[FlumeModel] = []
-        for page in self.iter_pages(path, params=params, model=model):
-            page_data = page.data or []
-            if isinstance(page_data, list):
-                results.extend(page_data)
-            else:
-                results.append(page_data)
+        """Collect up to params["limit"] items, or all items when omitted."""
+        return self._collect(path, params, model)
+
+    def _collect(
+        self,
+        path: str,
+        params: RequestParams | PageParams | None,
+        model: Type[ModelT],
+        include: Callable[[ModelT], bool] | None = None,
+    ) -> List[ModelT]:
+        """Count matching items across pages."""
+        query = dict(cast(RequestParams, params or {}))
+        limit = query.pop("limit", None)
+        if limit is not None:
+            if type(limit) is not int or limit < 0:
+                raise ValueError("limit must be a non-negative integer")
+            if limit == 0:
+                return []
+            query["limit"] = min(limit, _DEFAULT_PAGE_SIZE)
+
+        results: List[ModelT] = []
+        for page in self.iter_pages(path, params=query, model=model):
+            data = page.data
+            items = [data] if isinstance(data, FlumeModel) else data or []
+            results.extend(filter(include, items) if include else items)
+            if limit is not None and len(results) >= limit:
+                return results[:limit]
         return results
 
     @overload
@@ -495,7 +515,7 @@ class FlumeClient:
         failure and stops traversal instead of causing an infinite loop.
         """
         initial_params = dict(cast(RequestParams, params or {}))
-        initial_params.setdefault("limit", 2000)
+        initial_params.setdefault("limit", _DEFAULT_PAGE_SIZE)
         initial_params.setdefault("offset", 0)
         request_params = initial_params
         next_path: Optional[str] = path
@@ -1036,7 +1056,7 @@ class FlumeClient:
         )
 
     def list_leaks(self, device_id: ResourceId, **params: QueryParam) -> List[Leak]:
-        """Return leak-status records, including subsequent pages."""
+        """Return leak-status records up to the requested limit."""
         params.setdefault("sort_direction", "ASC")
         return self.list_all(
             self._user_path("/devices/{0}/leaks/active".format(device_id)),
@@ -1156,21 +1176,23 @@ class FlumeClient:
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List ordinary (non-emergency) notification subscriptions."""
-        return [
-            subscription
-            for subscription in self.list_subscriptions(**params)
-            if not subscription.emergency_contact
-        ]
+        return self._collect(
+            self._user_path("/subscriptions"),
+            params,
+            Subscription,
+            lambda subscription: not subscription.emergency_contact,
+        )
 
     def list_emergency_contacts(
         self, **params: Unpack[SubscriptionParams]
     ) -> List[Subscription]:
         """List emergency contacts modeled as location subscriptions."""
-        return [
-            subscription
-            for subscription in self.list_subscriptions(**params)
-            if subscription.emergency_contact
-        ]
+        return self._collect(
+            self._user_path("/subscriptions"),
+            params,
+            Subscription,
+            lambda subscription: subscription.emergency_contact,
+        )
 
     def get_subscription(self, subscription_id: ResourceId) -> Optional[Subscription]:
         return self.data_one(
@@ -1565,11 +1587,13 @@ class FlumeClient:
             path += "/{0}".format(integration_id)
         return self.data("DELETE", path, json=payload)
 
-    def list_shutoff_integrations(self, device_id: ResourceId) -> List[Integration]:
+    def list_shutoff_integrations(
+        self, device_id: ResourceId, *, limit: int | None = None
+    ) -> List[Integration]:
         """List portal shutoff-valve integrations."""
         return self.list_all(
             self._user_path("/devices/{0}/integrations".format(device_id)),
-            {"type": "SHUTOFF_VALVE"},
+            {"type": "SHUTOFF_VALVE", "limit": limit},
             Integration,
         )
 
@@ -1580,6 +1604,8 @@ class FlumeClient:
         until_datetime: str,
         units: str = "gallons",
         span_types: Optional[Sequence[str]] = None,
+        *,
+        limit: int | None = None,
     ) -> List[Span]:
         """List portal usage spans for a time range and classification set.
 
@@ -1595,6 +1621,7 @@ class FlumeClient:
             "until_datetime": until_datetime,
             "units": units,
             "types": ",".join(selected_types),
+            "limit": limit,
         }
         return self.list_all(
             self._user_path("/devices/{0}/spans".format(device_id)), params, Span
@@ -1781,7 +1808,14 @@ class FlumeClient:
             json=payload,
         )
 
-    def list_meter_accuracy(self, device_id: ResourceId) -> List[AccuracyResult]:
+    def list_meter_accuracy(
+        self, device_id: ResourceId, *, limit: int | None = None
+    ) -> List[AccuracyResult]:
+        """Limit locally because meter accuracy returns an unpaginated list."""
+        if limit is not None and (type(limit) is not int or limit < 0):
+            raise ValueError("limit must be a non-negative integer")
+        if limit == 0:
+            return []
         results = self.data(
             "GET",
             self._user_path("/devices/{0}/meters/accuracy".format(device_id)),
@@ -1789,7 +1823,7 @@ class FlumeClient:
         )
         if not isinstance(results, list):
             raise FlumeResponseError("Expected a list of accuracy results")
-        return results
+        return results if limit is None else results[:limit]
 
     def submit_meter_accuracy(
         self, device_id: ResourceId, payload: JSONDict

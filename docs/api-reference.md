@@ -107,7 +107,7 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `delete_usage_alert_rule(device_id: ResourceId, rule_id: ResourceId) -> JSONValue`
 - `set_usage_alert_rule_active(device_id: ResourceId, rule_id: ResourceId, active: bool) -> JSONValue`
 - `list_leaks(device_id: ResourceId, **params: QueryParam) -> List[Leak]`
-  Return leak-status records, including subsequent pages.
+  Return leak-status records up to the requested limit.
 - `get_leak(device_id: ResourceId, leak_id: ResourceId = 'active') -> Optional[Leak]`
   Fetch a leak, defaulting to the device's current leak status.
 - `list_budgets(device_id: ResourceId, **params: Unpack[PageParams]) -> List[Budget]`
@@ -166,9 +166,9 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `refresh_integration(device_id: ResourceId, integration_id: ResourceId) -> JSONValue`
 - `delete_integration(device_id: ResourceId, integration_id: Optional[ResourceId] = None, *, payload: Optional[JSONDict] = None) -> JSONValue`
   Unlink an integration by ID or an explicit collection selector.
-- `list_shutoff_integrations(device_id: ResourceId) -> List[Integration]`
+- `list_shutoff_integrations(device_id: ResourceId, *, limit: int | None = None) -> List[Integration]`
   List portal shutoff-valve integrations.
-- `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None) -> List[Span]`
+- `list_spans(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None, *, limit: int | None = None) -> List[Span]`
   List portal usage spans for a time range and classification set.
 - `update_span(device_id: ResourceId, span_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `update_span_type(device_id: ResourceId, span_id: ResourceId, span_type: str) -> JSONValue`
@@ -177,7 +177,8 @@ Call Flume endpoints with a PersonalAuth or PortalAuth object.
 - `get_usage_breakdown(device_id: ResourceId, since_datetime: str, until_datetime: str, units: str = 'gallons', span_types: Optional[Sequence[str]] = None, location_id: Optional[ResourceId] = None) -> UsageBreakdown`
   Aggregate classified spans into portal-style usage categories.
 - `submit_feedback(device_id: ResourceId, payload: JSONDict) -> JSONValue`
-- `list_meter_accuracy(device_id: ResourceId) -> List[AccuracyResult]`
+- `list_meter_accuracy(device_id: ResourceId, *, limit: int | None = None) -> List[AccuracyResult]`
+  Limit locally because meter accuracy returns an unpaginated list.
 - `submit_meter_accuracy(device_id: ResourceId, payload: JSONDict) -> JSONValue`
 - `submit_meter_accuracy_readings(device_id: ResourceId, since_datetime: str, until_datetime: str, since_reading: float, until_reading: float, since_image: str, until_image: str, units: str) -> JSONValue`
   Submit the portal meter-accuracy form payload.
