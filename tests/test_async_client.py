@@ -447,3 +447,55 @@ async def test_401_with_peer_refresh_only(api, tmp_path, sync_before_reply):
         await client.list_devices()
     assert [grant["refresh_token"] for grant in grants] == ["peer"]
     assert headers == ["Bearer " + token["access_token"] for token in (old, new)]
+
+
+@pytest.mark.asyncio
+async def test_cancel_save_during_refresh(api, tmp_path):
+    path = tmp_path / "token"
+    new = pair("new")
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def rotate(request):
+        started.set()
+        await release.wait()
+        return web.json_response({"data": [new]})
+
+    api["/oauth/token"] = rotate
+    async with AsyncPersonalAuth(*CREDS, flume_token=pair("old", 60)) as auth:
+        task = asyncio.create_task(auth.save_token_file(path))
+        await asyncio.wait_for(started.wait(), 3)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert json.loads(path.read_bytes()) == new
+
+
+@pytest.mark.asyncio
+async def test_cancel_reports_failed_persistence(api):
+    new = pair("new")
+    started, release = asyncio.Event(), asyncio.Event()
+    attempts = []
+
+    async def rotate(request):
+        return web.json_response({"data": [new]})
+
+    async def save(token):
+        attempts.append(token)
+        if len(attempts) == 1:
+            started.set()
+            await release.wait()
+            raise OSError("write failed")
+
+    api["/oauth/token"] = rotate
+    async with AsyncPersonalAuth(
+        *CREDS, flume_token=pair("old", 60), on_token_change=save
+    ) as auth:
+        task = asyncio.create_task(auth.ensure_valid())
+        await asyncio.wait_for(started.wait(), 3)
+        task.cancel()
+        release.set()
+        with pytest.raises(OSError, match="write failed"):
+            await task
+        await auth.ensure_valid()
+        assert attempts == [new, new]

@@ -42,17 +42,19 @@ _T = TypeVar("_T")
 async def _finish(operation: Coroutine[object, object, _T]) -> _T:
     """Keep a single-use grant and its persistence inside the lock on cancellation."""
     task = asyncio.create_task(operation)
+    done = asyncio.gather(task, return_exceptions=True)
     try:
-        return await asyncio.shield(task)
+        await asyncio.shield(done)
     except asyncio.CancelledError:
-        # A second cancellation must not interrupt an already issued grant.
-        done = asyncio.gather(task, return_exceptions=True)
+        # Repeated cancellation must not interrupt a grant or hide a failed write.
         while not done.done():
             try:
                 await asyncio.shield(done)
             except asyncio.CancelledError:
                 continue
+        task.result()
         raise
+    return task.result()
 
 
 def _headers(
@@ -120,7 +122,7 @@ class _AsyncAuth:
         return self._session
 
     async def close(self) -> None:
-        """Release only sessions created by this auth instance."""
+        """Close the owned session. A reusable auth keeps its token-file binding."""
         if self._owns_session and self._session is not None:
             await self._session.close()
             self._session = None
@@ -381,11 +383,16 @@ class AsyncPersonalAuth(_AsyncAuth):
         """Publish a separately validated login without changing its storage policy."""
         if self._path is not None:
             raise ValueError("Automatic token storage is already enabled")
-        await self.ensure_valid()
         store = await asyncio.to_thread(token_file, path, asyncio.get_running_loop())
-        async with self._lock, store.async_lock:
+
+        async def validate_and_save() -> None:
+            await self._update()
             assert self._token is not None
-            await _finish(asyncio.to_thread(store.replace, self._token))
+            async with store.async_lock:
+                await asyncio.to_thread(store.replace, self._token)
+
+        async with self._lock:
+            await _finish(validate_and_save())
 
 
 class AsyncPortalAuth(_AsyncAuth):

@@ -59,6 +59,8 @@ The default is in memory. Personal API clients can opt into
 `flume_token_file=path`. Use one file per account and API client. Concurrent
 async clients sharing a file must run on the same event loop. Mixing a live
 synchronous client or another event loop with that path raises `ValueError`.
+Closing the session leaves the auth reusable. The file stays bound to its
+event loop until all auth instances sharing it are released.
 Separate processes require external coordination. File access runs off the
 event loop. To publish a separately validated login, await
 `auth.save_token_file(path)` on a Personal auth instance without automatic storage.
@@ -67,7 +69,12 @@ For caller-managed storage, pass a token mapping as `flume_token` and an
 async function as `on_token_change`. The callback receives a copy and must
 complete before the token can be used. If persistence fails, the next
 authorization check retries it. Avoid calling the same auth object from that
-callback. Cancellation waits for an in-flight grant and its persistence to finish.
+callback.
+
+Cancellation waits for an in-flight grant and its persistence to finish,
+including an explicit `save_token_file()` call. If the operation fails, its
+error takes precedence over cancellation. Retry a failed explicit save with
+the same auth instance before discarding it.
 
 ## Maintaining the async API
 
