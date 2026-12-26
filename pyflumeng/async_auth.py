@@ -3,7 +3,9 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from math import ceil
 from pathlib import Path
+from time import monotonic
 from types import TracebackType
 from typing import Self, TypeVar
 from uuid import uuid4
@@ -31,7 +33,7 @@ from .constants import (
     PORTAL_REDIRECT_URI,
     URL_OAUTH_TOKEN,
 )
-from .errors import FlumeAuthError, FlumeResponseError
+from .errors import FlumeAuthError, FlumeRateLimitError, FlumeResponseError
 from .rate_limit import RateLimitState
 from .types import FlumeToken, JSONDict, ResourceId
 
@@ -100,6 +102,7 @@ class _AsyncAuth:
         self._pending: FlumeToken | None = None
         self._token: FlumeToken | None = None
         self._expires = 0.0
+        self._retry_at: dict[str, float] = {}
         self.user_id: ResourceId | None = None
         self.rate_limit = RateLimitState(quota)
 
@@ -150,6 +153,12 @@ class _AsyncAuth:
         headers: Mapping[str, str] | None = None,
         expected: tuple[int, ...] = (200,),
     ) -> BufferedResponse:
+        # Check inside the auth lock so queued grants respect Retry-After.
+        if (remaining := self._retry_at.get(url, 0) - monotonic()) > 0:
+            raise FlumeRateLimitError(
+                "Flume authentication rate limit exceeded",
+                BufferedResponse(429, {"Retry-After": str(ceil(remaining))}, b""),
+            )
         async with self.session.request(
             method,
             url,
@@ -164,7 +173,12 @@ class _AsyncAuth:
             result = BufferedResponse(
                 response.status, response.headers, await response.read()
             )
-        _check_auth_response(result, self.rate_limit, message, expected)
+        try:
+            _check_auth_response(result, self.rate_limit, message, expected)
+        except FlumeRateLimitError as err:
+            if (delay := err.retry_after_seconds) is not None:
+                self._retry_at[url] = monotonic() + delay
+            raise
         return result
 
     def _load(self, token: Mapping[str, object]) -> None:

@@ -499,3 +499,44 @@ async def test_cancel_reports_failed_persistence(api):
             await task
         await auth.ensure_valid()
         assert attempts == [new, new]
+
+
+@pytest.mark.asyncio
+async def test_shared_refresh_retry_after(api, monkeypatch):
+    """A queued poll must observe the first refresh's retry deadline."""
+    now = 1000.0
+    monkeypatch.setattr(async_auth, "monotonic", lambda: now)
+    grants = []
+
+    async def renew(request):
+        grants.append((await request.json())["grant_type"])
+        if len(grants) == 1:
+            return web.Response(status=429, headers={"Retry-After": "120"})
+        return web.json_response({"data": [pair("new")]})
+
+    async def empty(request):
+        return web.json_response({"data": []})
+
+    api["/oauth/token"] = renew
+    api["/users/123/notifications"] = api["/users/123/devices/1/query"] = empty
+    auth = AsyncPersonalAuth(*CREDS, flume_token=pair("old", 60))
+    async with AsyncFlumeClient(auth) as client:
+        results = await asyncio.gather(
+            client.get_usage_summary(1, "UTC"),
+            client.list_notifications(),
+            return_exceptions=True,
+        )
+        assert grants == ["refresh_token"]
+        for error in results:
+            assert isinstance(error, FlumeRateLimitError)
+            assert error.retry_after_seconds == 120
+
+        now += 119
+        with pytest.raises(FlumeRateLimitError) as caught:
+            await client.list_notifications()
+        assert caught.value.retry_after_seconds == 1
+        assert grants == ["refresh_token"]
+
+        now += 1
+        assert await client.list_notifications() == []
+        assert grants == ["refresh_token", "refresh_token"]
