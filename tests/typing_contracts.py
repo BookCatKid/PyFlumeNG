@@ -1,10 +1,11 @@
 """Static assertions for callers of the installed, typed API."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from io import BytesIO
 from typing import assert_type
 
 from pyflumeng import (
+    AsyncFlumeClient,
     Device,
     FlumeClient,
     FlumeModel,
@@ -46,3 +47,14 @@ def check_client(client: FlumeClient) -> None:
 def check_models(subscription: Subscription, query: UsageAlertQuery) -> None:
     assert_type(subscription.alert_info, SubscriptionAlertInfo | str | None)
     assert_type(query.device_id, list[ResourceId])
+
+
+async def check_async_client(client: AsyncFlumeClient) -> None:
+    assert_type(await client.list_devices(type=2), list[Device])
+    assert_type(await client.get_device("meter"), Device | None)
+    assert_type(
+        client.iter_pages("/devices", model=Device),
+        AsyncIterator[FlumeResponse[Device]],
+    )
+    assert_type(await client.list_all("/devices", model=Device), list[Device])
+    assert_type(await client.request("GET", "/devices"), JSONDict)

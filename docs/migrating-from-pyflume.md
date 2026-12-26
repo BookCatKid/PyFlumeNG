@@ -79,8 +79,8 @@ def refresh_notifications():
 ```
 
 Call `refresh_usage(sensor)` once per minute for each sensor and refresh
-notifications separately every five minutes. Run these synchronous calls in
-Home Assistant's executor. Refresh `client.list_devices()` for connectivity
+notifications separately every five minutes. For Home Assistant, use [the async client](async.md) with its shared HTTP session.
+Run any remaining synchronous calls in Home Assistant's executor. Refresh `client.list_devices()` for connectivity
 and battery updates. Keep bridges (type 1) for connectivity and query water
 usage only for sensors (type 2). If the location has no timezone, supply the
 device's IANA timezone explicitly. Passing `None` requests a fresh lookup.
