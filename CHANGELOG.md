@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `AsyncFlumeClient`, `AsyncPersonalAuth` and `AsyncPortalAuth` with native aiohttp requests and async pagination.
 - Add opt-in JSON token storage to `PersonalAuth` with `flume_token_file`, including support for existing PyFlume 0.6.5 caches.
 
 ## 1.0.4 (2026-12-22)

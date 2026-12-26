@@ -1,5 +1,7 @@
 """HTTP request headers shared by Flume authentication and API calls."""
 
+import json
+from dataclasses import dataclass
 from typing import Mapping
 
 from requests import Session
@@ -25,3 +27,15 @@ def request_headers(
     else:
         result["User-Agent"] = USER_AGENT
     return result
+
+
+@dataclass(frozen=True)
+class BufferedResponse:
+    """Buffered aiohttp response for shared token and HTTP error parsing."""
+
+    status_code: int
+    headers: Mapping[str, str]
+    content: bytes
+
+    def json(self) -> object:
+        return json.loads(self.content)

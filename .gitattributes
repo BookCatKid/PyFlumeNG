@@ -2,3 +2,5 @@
 
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+pyflumeng/async_client.py linguist-generated=true

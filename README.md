@@ -1,6 +1,6 @@
 # PyFlumeNG
 
-Typed, synchronous Python client for Flume water monitors, supporting both the documented Personal API and the customer portal. Requires Python 3.11+.
+Typed synchronous and asynchronous Python clients for Flume water monitors, supporting both the documented Personal API and the customer portal. Requires Python 3.11+.
 
 ```bash
 pip install PyFlumeNG
@@ -35,6 +35,21 @@ for schedule in schedules:
 ```
 
 Both authentication modes support ordinary device, notification, leak, and usage reads. Authentication and token refresh are handled automatically. See the [authentication guide](docs/auth.md) for token persistence and portal-only operations.
+
+## Async usage
+
+```python
+from pyflumeng import AsyncFlumeClient, AsyncPersonalAuth
+
+async def devices(email, password, client_id, client_secret):
+    auth = AsyncPersonalAuth(email, password, client_id, client_secret)
+    async with AsyncFlumeClient(auth) as client:
+        return await client.list_devices()
+```
+
+Use `AsyncPortalAuth` for the portal. Both auth classes accept an existing
+`aiohttp.ClientSession` via `http_session=`. See [async usage](docs/async.md)
+for session ownership, pagination and credential storage.
 
 ## Common operations
 

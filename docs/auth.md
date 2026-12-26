@@ -1,5 +1,7 @@
 # Authentication
 
+This guide covers the synchronous clients. See [async usage](async.md) for lazy authentication, async callbacks and session ownership.
+
 `PersonalAuth` uses Flume's documented password grant and requires email, password, client ID, and client secret. `PortalAuth` uses the customer portal authorization-code flow and requires email and password. Both can perform ordinary user-scoped reads; only the Portal token can perform some portal-specific operations.
 
 | | PersonalAuth | PortalAuth |
@@ -49,7 +51,7 @@ auth = PersonalAuth(
 
 The file contains the same JSON token object as PyFlume 0.6.5. A missing or malformed cache triggers a password login. An unreadable file raises `OSError`. Valid tokens are reused until the two-minute refresh window. Login and rotation replace the file atomically using a private temporary file. On a failed rotation write, the active client retains the replacement and retries the write before the next authorization check.
 
-Use a separate path for each account and API client. Clients sharing a path in one Python process serialize login and refresh. Separate processes need external coordination. Protect the file as a credential.
+Use a separate path for each account and API client. Synchronous clients sharing a path in one Python process serialize login and refresh. Separate processes need external coordination. Protect the file as a credential.
 
 To check a new password, construct a separate `PersonalAuth` without a file. After validating access, call `auth.save_token_file(path)` once. This saves the current pair without enabling automatic persistence on that temporary client.
 
