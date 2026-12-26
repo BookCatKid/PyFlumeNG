@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6 (2026-12-25)
+
+- Honor Retry-After across concurrent requests sharing an async authentication client. Queued requests now report the remaining delay without repeating the rate-limited grant.
+
 ## 1.0.5 (2026-12-25)
 
 - Add `AsyncFlumeClient`, `AsyncPersonalAuth` and `AsyncPortalAuth` with native aiohttp requests and async pagination.
