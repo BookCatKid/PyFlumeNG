@@ -10,9 +10,9 @@ client = FlumeClient(auth)
 notifications = client.list_notifications(read=False)
 ```
 
-Use `list_notifications(read=None, limit=50)` to return at most 50 notifications
-across pages. Omit `limit` to fetch all matches. Use `iter_pages()` to process
-one page at a time.
+Use `list_notifications(read=None, sort_direction="DESC", limit=50)` for the
+newest 50 notifications, including read alerts. Omit `limit` to fetch all matches.
+Use `iter_pages()` to process one page at a time.
 
 `get_notification(id)` searches the collection because Flume's individual GET notification endpoint does not work. Notification mutations require Portal authentication.
 

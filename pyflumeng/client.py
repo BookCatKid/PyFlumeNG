@@ -479,17 +479,8 @@ class FlumeClient:
             data = page.data
             items = [data] if isinstance(data, FlumeModel) else data or []
             results.extend(filter(include, items) if include else items)
-            if limit is None:
-                continue
-            if len(results) >= limit:
+            if limit is not None and len(results) >= limit:
                 return results[:limit]
-            # A sparse page may already cover the requested offset range.
-            if include is None and page.next_url:
-                next_query = dict(parse_qsl(urlsplit(page.next_url).query))
-                offset = next_query.get("offset", "")
-                start = cast(PageParams, query).get("offset", 0)
-                if offset.isdecimal() and int(offset) >= start + limit:
-                    break
         return results
 
     @overload

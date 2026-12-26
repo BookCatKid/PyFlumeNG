@@ -843,6 +843,17 @@ def test_iter_pages_returns_typed_envelopes(requests_mock):
     assert pages[1].data[0].id == "two"
 
 
+@pytest.mark.parametrize("offset", ["0", None])
+def test_sparse_pages_with_optional_offset(requests_mock, offset):
+    url = API_BASE_URL + "/users/12345/devices/device/leaks/active"
+    requests_mock.get(
+        url, json={"data": [{"id": 1}], "pagination": {"next": url + "?offset=5"}}
+    )
+    requests_mock.get(url + "?offset=5", json={"data": [{"id": 2}]})
+    leaks = FlumeClient(auth()).list_leaks("device", offset=offset, limit=2)
+    assert [leak.id for leak in leaks] == [1, 2]
+
+
 def test_pagination_preserves_filters_and_respects_server_page_controls(requests_mock):
     url = API_BASE_URL + "/users/12345/devices"
     requests_mock.get(
@@ -861,8 +872,8 @@ def test_pagination_preserves_filters_and_respects_server_page_controls(requests
         "one",
         "two",
     ]
-    assert [d.id for d in client.list_devices(limit=5)] == ["one"]
-    assert requests_mock.call_count == 3
+    assert [d.id for d in client.list_devices(limit=5)] == ["one", "two"]
+    assert requests_mock.call_count == 4
     first = parse_qs(urlsplit(requests_mock.request_history[0].url).query)
     second = parse_qs(urlsplit(requests_mock.request_history[1].url).query)
     assert first["limit"] == ["10"]

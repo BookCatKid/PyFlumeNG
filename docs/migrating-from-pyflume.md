@@ -76,7 +76,7 @@ def refresh_usage(sensor):
 def refresh_notifications():
     return [
         item.to_dict()
-        for item in client.list_notifications(read=None, limit=50)
+        for item in client.list_notifications(read=None, sort_direction="DESC", limit=50)
     ]
 ```
 
@@ -104,7 +104,8 @@ or different units, see [Usage queries](data.md).
 
 ## Notifications and leaks
 
-Notifications default to unread records in ascending order. Pass `read=True`
+PyFlumeNG defaults to unread notifications in ascending order. The polling example
+requests the newest 50. Omit `limit` to include older alerts. Pass `read=True`
 for read notifications or `read=None` for both. Home Assistant needs both so
 reading an alert in the app does not clear the corresponding leak or high-flow
 sensor. Keep matching `device_id` and `extra.event_rule_name` on the returned
