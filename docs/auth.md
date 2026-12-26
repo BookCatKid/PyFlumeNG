@@ -23,7 +23,7 @@ print(client.list_notifications())
 print(portal_client.list_notifications())
 ```
 
-Construction authenticates immediately unless a valid `flume_token` is supplied. Do not repeat the login by calling `retrieve_token()` after construction. Both auth objects automatically refresh near expiry and coordinate concurrent refreshes.
+Construction authenticates immediately unless a valid token is supplied or loaded from a file. Do not repeat the login by calling `retrieve_token()` after construction. Both auth objects automatically refresh near expiry and coordinate concurrent refreshes.
 
 Pass `recover_invalid_grant=True` to `PersonalAuth` or `PortalAuth` to try one fresh login when Flume explicitly rejects a refresh grant with HTTP 400 and `invalid_grant`. This works during setup and normal polling. Failed login attempts propagate to the caller. Timeouts, unrelated HTTP errors, and logout never trigger this fallback. The default is to raise `FlumeAuthError` for a rejected grant.
 
@@ -34,7 +34,28 @@ second time.
 
 ## Token persistence
 
-If a saved token mapping has invalid fields or unreadable claims, `PersonalAuth` signs in with the supplied credentials. Use `on_token_change` to save the replacement. A malformed login response raises `FlumeResponseError` and is never saved.
+### Managed JSON file
+
+Pass a path to `PersonalAuth` to reuse a login across restarts. The parent directory must already exist.
+
+```python
+from pyflumeng import PersonalAuth
+
+auth = PersonalAuth(
+    email, password, client_id, client_secret,
+    flume_token_file="flume-token.json",
+)
+```
+
+The file contains the same JSON token object as PyFlume 0.6.5. A missing or malformed cache triggers a password login. An unreadable file raises `OSError`. Valid tokens are reused until the two-minute refresh window. Login and rotation replace the file atomically using a private temporary file. On a failed rotation write, the active client retains the replacement and retries the write before the next authorization check.
+
+Use a separate path for each account and API client. Clients sharing a path in one Python process serialize login and refresh. Separate processes need external coordination. Protect the file as a credential.
+
+To check a new password, construct a separate `PersonalAuth` without a file. After validating access, call `auth.save_token_file(path)` once. This saves the current pair without enabling automatic persistence on that temporary client.
+
+### Caller-managed storage
+
+Omit `flume_token_file` to keep tokens in memory or supply your own storage. Combining it with `flume_token` or `on_token_change` raises `ValueError`. A malformed login response raises `FlumeResponseError` and is never saved.
 
 Both auth modes accept `flume_token` and `on_token_change`. The callback receives a copy of each newly issued token pair after login or refresh and runs synchronously, so callers can persist rotated tokens before other requests proceed. Loading an unchanged token does not call it. A failed callback during refresh propagates its exception, and the pending token is offered again on the next authorization check.
 
