@@ -6,6 +6,7 @@ from typing import Optional
 
 from requests import Response
 
+from ._http import BufferedResponse
 from .types import JSONDict, JSONValue
 
 
@@ -31,11 +32,11 @@ class FlumeHTTPError(FlumeResponseError):
     def __init__(
         self,
         message: str,
-        response: Optional[Response] = None,
+        response: Optional[Response | BufferedResponse] = None,
         envelope: Optional[JSONDict] = None,
     ) -> None:
         self.message: str = message
-        self.response: Optional[Response] = response
+        self.response: Optional[Response | BufferedResponse] = response
         self.envelope: JSONDict = envelope or {}
         self.status_code: Optional[int] = getattr(response, "status_code", None)
         code = self.envelope.get("code")

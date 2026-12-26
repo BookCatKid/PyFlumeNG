@@ -1,5 +1,7 @@
 """PyFlumeNG: a complete Flume API client with portal capabilities."""
 
+from .async_auth import AsyncPersonalAuth, AsyncPortalAuth
+from .async_client import AsyncFlumeClient
 from .auth import PersonalAuth, PortalAuth
 from .client import FlumeClient  # noqa: WPS300, F401
 from .errors import (  # noqa: WPS300, F401
@@ -69,6 +71,9 @@ from .semantics import (  # noqa: WPS300, F401
 )
 
 __all__ = [
+    "AsyncFlumeClient",
+    "AsyncPersonalAuth",
+    "AsyncPortalAuth",
     "PersonalAuth",
     "PortalAuth",
     "FlumeClient",

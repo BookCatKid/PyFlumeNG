@@ -31,6 +31,7 @@ setuptools.setup(
     ],
     license="MIT",
     install_requires=[
+        "aiohttp>=3.10",
         "pyjwt",
         "requests",
         "tzdata",

@@ -21,7 +21,7 @@ from uuid import uuid4
 import jwt  # install pyjwt
 from requests import RequestException, Response, Session
 
-from ._http import request_headers
+from ._http import BufferedResponse, request_headers
 from ._token_file import token_file
 from .constants import (  # noqa: WPS300
     DEFAULT_TIMEOUT,
@@ -49,7 +49,7 @@ class _InvalidGrant(FlumeAuthError):
 
 
 def _check_auth_response(
-    response: Response,
+    response: Response | BufferedResponse,
     rate_limit: RateLimitState,
     message: str,
     expected_statuses: Tuple[int, ...] = (200,),
@@ -100,7 +100,7 @@ def _is_token(token: Mapping[str, object]) -> TypeGuard[FlumeToken]:
     return True
 
 
-def _response_token(response: Response) -> FlumeToken:
+def _response_token(response: Response | BufferedResponse) -> FlumeToken:
     """Parse an OAuth response with predictable errors for invalid service output."""
     try:
         payload = response.json()
@@ -399,6 +399,24 @@ class PersonalAuth:  # noqa: WPS214
             self.refresh_token()
 
 
+def _portal_code(location: str | None, state: str) -> str:
+    params = parse_qs(urlparse(location or "").query)
+    code = params.get("code", [None])[0]
+    returned_state = params.get("state", [None])[0]
+    error = params.get("error", [None])[0]
+    if returned_state != state:
+        raise FlumeResponseError("Portal authorization returned an invalid state.")
+    if error in _OAUTH_CREDENTIAL_ERRORS:
+        raise FlumeAuthError("Portal authorization rejected credentials.")
+    if error:
+        raise FlumeResponseError("Portal authorization failed.")
+    if code is None:
+        raise FlumeResponseError(
+            "Portal authorization did not return a valid code.",
+        )
+    return code
+
+
 class PortalAuth:  # noqa: WPS214
     """Authenticate using the customer portal OAuth authorization-code flow.
 
@@ -488,22 +506,7 @@ class PortalAuth:  # noqa: WPS214
             )
 
             location = response.headers.get("Location")
-            params = parse_qs(urlparse(location or "").query)
-            code = params.get("code", [None])[0]
-            returned_state = params.get("state", [None])[0]
-            error = params.get("error", [None])[0]
-            if returned_state != state:
-                raise FlumeResponseError(
-                    "Portal authorization returned an invalid state."
-                )
-            if error in _OAUTH_CREDENTIAL_ERRORS:
-                raise FlumeAuthError("Portal authorization rejected credentials.")
-            if error:
-                raise FlumeResponseError("Portal authorization failed.")
-            if code is None:
-                raise FlumeResponseError(
-                    "Portal authorization did not return a valid code.",
-                )
+            code = _portal_code(location, state)
 
             self._accept_token(
                 self._request_portal_token(
