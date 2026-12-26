@@ -321,7 +321,12 @@ class FlumeClient:
                 except (AttributeError, OSError, ValueError):
                     replayable = False
                 with self.auth._refresh_lock:
-                    if self.auth.token is sent_token:
+                    current = self.auth.token
+                    if current is sent_token or (
+                        current is not None
+                        and sent_token is not None
+                        and current["access_token"] == sent_token["access_token"]
+                    ):
                         self.auth.refresh()
                 if not replayable:
                     raise FlumeHTTPError(

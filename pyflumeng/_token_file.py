@@ -11,13 +11,14 @@ from weakref import WeakValueDictionary
 from .types import FlumeToken
 
 _files: WeakValueDictionary[Path, "TokenFile"] = WeakValueDictionary()
+# Keep failed writes across client lifetimes without retaining an event loop.
+_pending: dict[Path, FlumeToken] = {}
 _registry_lock = Lock()
 
 
 def token_file(path: str | Path) -> "TokenFile":
     """Share one refresh lock across overlapping clients for the same file."""
-    path = Path(path)
-    path = path.parent.resolve() / path.name
+    path = Path(path).resolve()
     with _registry_lock:
         current = _files.get(path)
         if current is None:
@@ -31,8 +32,8 @@ class TokenFile:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.lock = RLock()
-        self.latest: FlumeToken | None = None
-        self._dirty = False
+        self.latest = _pending.get(path)
+        self._dirty = self.latest is not None
 
     def load(self) -> Mapping[str, object] | None:
         self.flush()
@@ -52,7 +53,12 @@ class TokenFile:
         if not self._dirty:
             return
         assert self.latest is not None
-        self.replace(self.latest)
+        try:
+            self.replace(self.latest)
+        except OSError:
+            with _registry_lock:
+                _pending[self.path] = self.latest
+            raise
 
     def replace(self, token: FlumeToken) -> None:
         """Publish a validated login to other clients only after the write succeeds."""
@@ -63,6 +69,8 @@ class TokenFile:
             with temporary:
                 json.dump(token, temporary)
             os.replace(temporary.name, self.path)
+            with _registry_lock:
+                _pending.pop(self.path, None)
             self.latest = token.copy()
             self._dirty = False
         finally:

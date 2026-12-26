@@ -1,5 +1,6 @@
 """Personal API token file compatibility and rotation."""
 
+import gc
 import json
 import os
 import stat
@@ -10,15 +11,20 @@ from threading import Event
 import jwt
 import pytest
 
-from pyflumeng import PersonalAuth
-from pyflumeng.constants import URL_OAUTH_TOKEN
+from pyflumeng import FlumeClient, PersonalAuth
+from pyflumeng.constants import API_BASE_URL, URL_OAUTH_TOKEN
 from pyflumeng.errors import FlumeAuthError, FlumeResponseError
 
 from .constants import CONST_FLUME_TOKEN
 
 CREDS = ("user", "password", "client", "secret")
 TOKEN = dict(CONST_FLUME_TOKEN)
-NEW = dict(TOKEN, refresh_token="replacement", extra={"preserved": True})
+NEW = dict(
+    TOKEN,
+    access_token=jwt.encode({"user_id": "user_id", "exp": 29999999997}, "z" * 32),
+    refresh_token="replacement",
+    extra={"preserved": True},
+)
 
 
 def read(path):
@@ -83,6 +89,68 @@ def test_rotation_during_startup(tmp_path, requests_mock):
     assert read(path) == auth.token == NEW
     assert PersonalAuth(*CREDS, flume_token_file=path).token == NEW
     assert refresh.call_count == 1
+
+
+def test_failed_startup_write_survives_collection(tmp_path, monkeypatch, requests_mock):
+    path = tmp_path / "token"
+    expired = jwt.encode({"user_id": "user_id", "exp": 1}, "x" * 32)
+    path.write_text(json.dumps(dict(TOKEN, access_token=expired)))
+    refresh = requests_mock.post(URL_OAUTH_TOKEN, json={"data": [NEW]})
+
+    def fail(*args):
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail)
+        with pytest.raises(PermissionError):
+            PersonalAuth(*CREDS, flume_token_file=path)
+    gc.collect()
+    assert PersonalAuth(*CREDS, flume_token_file=path).token == read(path) == NEW
+    assert refresh.call_count == 1
+
+
+def test_symlink_shares_rotation(tmp_path, requests_mock):
+    path = tmp_path / "token"
+    path.write_text(json.dumps(TOKEN))
+    link = tmp_path / "alias"
+    link.symlink_to(path.name)
+    original = PersonalAuth(*CREDS, flume_token_file=path)
+    alias = PersonalAuth(*CREDS, flume_token_file=link)
+    refresh = requests_mock.post(URL_OAUTH_TOKEN, json={"data": [NEW]})
+    alias.refresh_token()
+    original.refresh_token()
+    assert link.is_symlink()
+    assert original.token == read(path) == NEW
+    assert refresh.call_count == 1
+
+
+@pytest.mark.parametrize("sync_before_reply", [True, False])
+def test_401_after_peer_updates_only_refresh_token(
+    tmp_path, requests_mock, sync_before_reply
+):
+    path = tmp_path / "token"
+    path.write_text(json.dumps(TOKEN))
+    auth = PersonalAuth(*CREDS, flume_token_file=path)
+    peer = PersonalAuth(*CREDS, flume_token=dict(TOKEN, refresh_token="peer"))
+
+    def reject(request, context):
+        peer.save_token_file(path)
+        if sync_before_reply:
+            auth.ensure_valid()
+        context.status_code = 401
+        return {}
+
+    endpoint = requests_mock.get(
+        API_BASE_URL + "/users/user_id",
+        [{"json": reject}, {"json": {"data": [{"id": 1}]}}],
+    )
+    refresh = requests_mock.post(URL_OAUTH_TOKEN, json={"data": [NEW]})
+    assert FlumeClient(auth).get_user()["id"] == 1
+    assert refresh.last_request.json()["refresh_token"] == "peer"
+    assert (
+        endpoint.last_request.headers["Authorization"]
+        == "Bearer " + NEW["access_token"]
+    )
 
 
 def test_reload_during_refresh(tmp_path, requests_mock):
