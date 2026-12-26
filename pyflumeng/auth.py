@@ -236,14 +236,18 @@ class PersonalAuth:  # noqa: WPS214
             store.replace(self._token)
 
     def _sync_file(self) -> bool:
-        """Adopt a rotation completed by another client sharing this file."""
+        """Adopt a peer rotation and report whether the access token changed."""
         if self._file is None:
             return False
         self._file.flush()
         if self._file.latest is None or self._file.latest == self._token:
             return False
+        previous = self._token
         self._load_token(self._file.latest, refresh_invalid=False)
-        return True
+        return (
+            previous is None
+            or previous["access_token"] != self._file.latest["access_token"]
+        )
 
     def refresh_token(self) -> None:
         """Refresh authorization token for session."""

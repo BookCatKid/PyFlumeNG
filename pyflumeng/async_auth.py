@@ -213,8 +213,12 @@ class _AsyncAuth:
                 if self._store.dirty:
                     await asyncio.to_thread(self._store.flush)
                 if self._store.latest is not None and self._store.latest != self._token:
+                    if (
+                        self._store.latest["access_token"]
+                        != self._token["access_token"]
+                    ):
+                        force = False
                     self._load(self._store.latest)
-                    force = False
         if self._initial is not None:
             try:
                 self._load(self._initial)
@@ -260,7 +264,10 @@ class _AsyncAuth:
         rejected: FlumeToken | None = None,
     ) -> None:
         async with self._lock:
-            if rejected is not None and self._token is not rejected:
+            if rejected is not None and (
+                self._token is None
+                or self._token["access_token"] != rejected["access_token"]
+            ):
                 return
             if (
                 not force

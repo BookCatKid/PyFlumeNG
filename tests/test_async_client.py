@@ -414,3 +414,36 @@ async def test_non_replayable_upload(api):
         with pytest.raises(FlumeHTTPError, match="Cannot replay"):
             await client.request("POST", "/upload", data=stream())
         assert sent == [b"hello"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync_before_reply", [True, False])
+async def test_401_with_peer_refresh_only(api, tmp_path, sync_before_reply):
+    old, new = pair("old"), pair("new")
+    path = tmp_path / "token"
+    path.write_text(json.dumps(old))
+    auth = AsyncPersonalAuth(*CREDS, flume_token_file=path)
+    grants, headers = [], []
+
+    async def renew(request):
+        grants.append(await request.json())
+        return web.json_response({"data": [new]})
+
+    async def devices(request):
+        headers.append(request.headers["Authorization"])
+        if len(headers) == 1:
+            async with AsyncPersonalAuth(
+                *CREDS, flume_token=dict(old, refresh_token="peer")
+            ) as peer:
+                await peer.save_token_file(path)
+            if sync_before_reply:
+                await auth.ensure_valid()
+            return web.Response(status=401)
+        return web.json_response({"data": [{"id": 1}]})
+
+    api["/oauth/token"] = renew
+    api["/users/123/devices"] = devices
+    async with AsyncFlumeClient(auth) as client:
+        await client.list_devices()
+    assert [grant["refresh_token"] for grant in grants] == ["peer"]
+    assert headers == ["Bearer " + token["access_token"] for token in (old, new)]
