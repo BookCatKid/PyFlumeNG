@@ -226,10 +226,55 @@ def test_client_returns_envelope_and_follows_pagination(requests_mock):
     )
 
     envelope = client.request("GET", "/users/12345/devices", params={"limit": 1})
-    devices = client.list_all("/users/12345/devices", {"limit": 1})
+    devices = client.list_all("/users/12345/devices")
 
     assert envelope["success"] is True
     assert [device["id"] for device in devices] == ["first", "second"]
+
+    params = {"limit": 1}
+    limited = client.list_all(first_url, params, Device)
+    assert [device.id for device in limited] == ["first"]
+    assert [p.data[0].id for p in client.iter_pages(first_url, params, Device)] == [
+        "first",
+        "second",
+    ]
+
+
+def test_subscription_limit_counts_matches(requests_mock):
+    url = API_BASE_URL + "/users/12345/subscriptions"
+    requests_mock.get(
+        url,
+        json={
+            "data": [{"id": 1, "emergency_contact": False}],
+            "pagination": {"next": url + "?offset=1"},
+        },
+    )
+    requests_mock.get(
+        url + "?offset=1", json={"data": [{"id": 2, "emergency_contact": True}]}
+    )
+    client = FlumeClient(auth())
+    assert [s.id for s in client.list_notification_subscriptions(limit=1)] == [1]
+    assert requests_mock.call_count == 1
+    assert [s.id for s in client.list_emergency_contacts(limit=1)] == [2]
+
+
+def test_list_limit_validation(requests_mock):
+    client = FlumeClient(auth())
+    assert client.list_notifications(limit=0) == []
+    with pytest.raises(ValueError):
+        client.list_devices(limit=-1)
+    assert not requests_mock.called
+
+
+def test_meter_accuracy_limit(requests_mock):
+    url = API_BASE_URL + "/users/12345/devices/device/meters/accuracy"
+    requests_mock.get(url, json={"data": [{"type": "first"}, {"type": "second"}]})
+    client = FlumeClient(auth())
+    assert client.list_meter_accuracy("device", limit=0) == []
+    assert [item.type for item in client.list_meter_accuracy("device", limit=1)] == [
+        "first"
+    ]
+    assert requests_mock.call_count == 1
 
 
 def test_list_devices_matches_portal_pagination_query(requests_mock):
@@ -816,6 +861,8 @@ def test_pagination_preserves_filters_and_respects_server_page_controls(requests
         "one",
         "two",
     ]
+    assert [d.id for d in client.list_devices(limit=5)] == ["one"]
+    assert requests_mock.call_count == 3
     first = parse_qs(urlsplit(requests_mock.request_history[0].url).query)
     second = parse_qs(urlsplit(requests_mock.request_history[1].url).query)
     assert first["limit"] == ["10"]

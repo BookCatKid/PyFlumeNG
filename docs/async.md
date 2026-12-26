@@ -34,7 +34,8 @@ session explicitly, await `auth.logout()` before closing.
 
 Await the network methods listed under [FlumeClient](api-reference.md#flumeclient).
 The pure `build_notification_usage_query()` helper stays synchronous.
-`iter_pages()` is an async iterator.
+List methods cap the total number of results at `limit` when supplied.
+The `iter_pages()` async iterator uses `limit` as a page size instead.
 
 ```python
 from pyflumeng import Device

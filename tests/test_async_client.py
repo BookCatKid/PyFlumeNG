@@ -128,6 +128,29 @@ async def test_personal_pagination(api):
 
 
 @pytest.mark.asyncio
+async def test_notification_limit(api):
+    """A short page should not trigger a request outside the requested range."""
+    path = "/users/123/notifications"
+    offsets = []
+
+    async def notifications(request):
+        offsets.append(request.query["offset"])
+        return web.json_response(
+            {
+                "data": [{"id": 1}],
+                "pagination": {"next": path + "?offset=60"},
+            }
+        )
+
+    api[path] = notifications
+    auth = AsyncPersonalAuth(*CREDS, flume_token=pair("old"))
+    async with AsyncFlumeClient(auth) as client:
+        items = await client.list_notifications(read=None, offset=10, limit=50)
+        assert [item.id for item in items] == [1]
+        assert offsets == ["10"]
+
+
+@pytest.mark.asyncio
 async def test_simultaneous_401(api):
     old, new = pair("old"), pair("new")
     blocked = asyncio.Event()

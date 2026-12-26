@@ -38,12 +38,14 @@ client = FlumeClient(auth)
 | `FlumeData.update()` or `update_force()` | Call `client.get_usage_summary(...)` again and keep the result |
 | `FlumeLeakList(auth, device_id).leak_alert_list` or `get_leaks()` (0.8.7) | `client.list_leaks(device_id)` |
 | `FlumeUsageAlertList(auth).usage_alert_list` or `get_usage_alerts()` (0.8.7) | `client.list_usage_alerts()` |
-| `get_next_notifications()` or `get_next_usage_alerts()` (0.8.7) | Remove the page loop. The list methods fetch all pages. |
+| `get_next_notifications()` or `get_next_usage_alerts()` (0.8.7) | Remove the page loop. Omit `limit` to fetch all pages. |
 
 List methods return typed models. Use `device.connected` or `device["connected"]`
 for a returned field. Use `device.get("connected")` when it might be absent.
 For JSON output, call `to_dict()` on each model to convert nested resources too.
-A list call's `limit` sets the page size. Use `iter_pages()` for manual pagination.
+List methods stop after `limit` matching items across pages. Pass a non-negative
+integer or omit it to retrieve all matches. For manual pagination, `iter_pages()`
+uses the `limit` in its parameters as the page size.
 
 ## Replacing FlumeData
 
@@ -74,7 +76,7 @@ def refresh_usage(sensor):
 def refresh_notifications():
     return [
         item.to_dict()
-        for item in client.list_notifications(read=None, limit=50, sort_direction="ASC")
+        for item in client.list_notifications(read=None, limit=50)
     ]
 ```
 
