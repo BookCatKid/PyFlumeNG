@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.7 (2026-12-25)
 
 - Sync and async list methods now treat `limit` as a total result cap. Omit it to fetch all matches. Use `iter_pages()` to control page size while traversing the full collection.
 
