@@ -215,8 +215,9 @@ meter accuracy and support conversations; purchase options; insurers;
 professional services; generated API clients; contacts; and Stripe/subscription
 operations.
 
-List methods use `list_all()` and follow pagination until all records are
-returned. Use `iter_pages()` when page boundaries or response metadata matter.
+List methods return up to `limit` matching records across all pages. Omit
+`limit` to fetch all matches. With `iter_pages()`, `limit` sets the page size
+and you can continue through the full collection.
 Use `response()` for a typed Flume envelope, `request()` for an unwrapped future
 route that does not yet have a named helper, and `raw_response()` when the
 underlying `requests.Response` is required.

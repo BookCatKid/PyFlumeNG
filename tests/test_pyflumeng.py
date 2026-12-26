@@ -266,6 +266,13 @@ def test_list_limit_validation(requests_mock):
     assert not requests_mock.called
 
 
+@pytest.mark.parametrize("limit", [True, False, 1.5, "1", -1])
+def test_invalid_meter_accuracy_limit(requests_mock, limit):
+    with pytest.raises(ValueError):
+        FlumeClient(auth()).list_meter_accuracy("device", limit=limit)
+    assert not requests_mock.called
+
+
 def test_meter_accuracy_limit(requests_mock):
     url = API_BASE_URL + "/users/12345/devices/device/meters/accuracy"
     requests_mock.get(url, json={"data": [{"type": "first"}, {"type": "second"}]})

@@ -1692,8 +1692,8 @@ class AsyncFlumeClient(AsyncTransport):
         self, device_id: ResourceId, *, limit: int | None = None
     ) -> List[AccuracyResult]:
         """Limit locally because meter accuracy returns an unpaginated list."""
-        if limit is not None and limit < 0:
-            raise ValueError("limit must be non-negative")
+        if limit is not None and (type(limit) is not int or limit < 0):
+            raise ValueError("limit must be a non-negative integer")
         if limit == 0:
             return []
         results = await self.data(
